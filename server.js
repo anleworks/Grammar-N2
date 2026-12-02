@@ -103,6 +103,26 @@ function toGeminiSchema(schema) {
   return clean;
 }
 
+let lastGeminiCallAt = 0;
+
+function normalizeGeminiJsonBlanks(value) {
+  if (typeof value === "string") {
+    return value.replace(
+      /(?:（[\s\u3000]*）|\([\s\u3000]*\)|[_＿]{3,})/g,
+      "（ ）",
+    );
+  }
+  if (Array.isArray(value)) {
+    return value.map(normalizeGeminiJsonBlanks);
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, normalizeGeminiJsonBlanks(v)]),
+    );
+  }
+  return value;
+}
+
 async function ollamaChat(
   messages,
   schema,
@@ -139,6 +159,12 @@ async function ollamaChat(
           body.systemInstruction = { parts: [{ text: systemTexts }] };
         }
 
+        const waitMs = Math.max(0, 4200 - (Date.now() - lastGeminiCallAt));
+        if (waitMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+        lastGeminiCallAt = Date.now();
+
         const response = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
           {
@@ -167,8 +193,21 @@ async function ollamaChat(
             { status: 502 },
           );
         }
+
+        let normalizedContent = content;
+        try {
+          normalizedContent = JSON.stringify(
+            normalizeGeminiJsonBlanks(JSON.parse(content)),
+          );
+        } catch {
+          normalizedContent = content.replace(
+            /(?:（[\s\u3000]*）|\([\s\u3000]*\)|[_＿]{3,})/g,
+            "（ ）",
+          );
+        }
+
         return {
-          text: content,
+          text: normalizedContent,
           model: GEMINI_MODEL,
           metrics: {
             promptTokens: payload.usageMetadata?.promptTokenCount,
