@@ -25,10 +25,10 @@ const OLLAMA_URL = (process.env.OLLAMA_URL || "http://127.0.0.1:11434").replace(
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen2.5:7b";
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS || 480000);
 const NUM_CTX = Number(process.env.OLLAMA_NUM_CTX || 8192);
-const GROQ_API_KEY = (process.env.GROQ_API_KEY || "").trim();
-const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
-const ACTIVE_PROVIDER = GROQ_API_KEY ? "groq" : "ollama";
-const ACTIVE_MODEL = GROQ_API_KEY ? GROQ_MODEL : OLLAMA_MODEL;
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const ACTIVE_PROVIDER = GEMINI_API_KEY ? "gemini" : "ollama";
+const ACTIVE_MODEL = GEMINI_API_KEY ? GEMINI_MODEL : OLLAMA_MODEL;
 
 const allowedOrigins = (
   process.env.ALLOWED_ORIGINS ||
@@ -43,6 +43,7 @@ if (process.env.RENDER_EXTERNAL_URL) {
 }
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(
   helmet({
     contentSecurityPolicy: false,
@@ -84,6 +85,24 @@ function runQueued(task) {
   return result;
 }
 
+function toGeminiSchema(schema) {
+  if (!schema || typeof schema !== "object") return undefined;
+  const clean = {};
+  if (schema.type) clean.type = schema.type;
+  if (schema.description) clean.description = schema.description;
+  if (Array.isArray(schema.enum)) clean.enum = schema.enum;
+  if (schema.type === "object" && schema.properties) {
+    clean.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([k, v]) => [k, toGeminiSchema(v)]),
+    );
+    if (Array.isArray(schema.required)) clean.required = schema.required;
+  }
+  if (schema.type === "array" && schema.items) {
+    clean.items = toGeminiSchema(schema.items);
+  }
+  return clean;
+}
+
 async function ollamaChat(
   messages,
   schema,
@@ -93,71 +112,67 @@ async function ollamaChat(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
     try {
-      if (GROQ_API_KEY) {
-        const isArraySchema = schema?.type === "array";
-        const effectiveSchema = isArraySchema
-          ? {
-              type: "object",
-              properties: { items: schema },
-              required: ["items"],
-            }
-          : schema;
-        const schemaNote = effectiveSchema
-          ? `\nBẮT BUỘC trả về duy nhất JSON hợp lệ (không markdown) đúng theo JSON Schema sau:\n${JSON.stringify(effectiveSchema)}`
-          : "\nBẮT BUỘC trả về duy nhất JSON hợp lệ.";
+      if (GEMINI_API_KEY) {
+        const systemTexts = messages
+          .filter((m) => m.role === "system")
+          .map((m) => m.content)
+          .join("\n\n");
+        const contents = messages
+          .filter((m) => m.role !== "system")
+          .map((m) => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: String(m.content || "") }],
+          }));
+
+        const generationConfig = {
+          temperature,
+          maxOutputTokens: Math.min(numPredict, 8192),
+          responseMimeType: "application/json",
+        };
+        const geminiSchema = toGeminiSchema(schema);
+        if (geminiSchema) {
+          generationConfig.responseSchema = geminiSchema;
+        }
+
+        const body = { contents, generationConfig };
+        if (systemTexts) {
+          body.systemInstruction = { parts: [{ text: systemTexts }] };
+        }
 
         const response = await fetch(
-          "https://api.groq.com/openai/v1/chat/completions",
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${GROQ_API_KEY}`,
+              "x-goog-api-key": GEMINI_API_KEY,
             },
-            body: JSON.stringify({
-              model: GROQ_MODEL,
-              messages: [
-                {
-                  role: "system",
-                  content: `Respond in valid JSON.${schemaNote}`,
-                },
-                ...messages,
-              ],
-              temperature,
-              max_tokens: Math.min(numPredict, 8192),
-              response_format: { type: "json_object" },
-            }),
+            body: JSON.stringify(body),
             signal: controller.signal,
           },
         );
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
           const message =
-            payload?.error?.message || `Groq HTTP ${response.status}`;
+            payload?.error?.message || `Gemini HTTP ${response.status}`;
           throw Object.assign(new Error(message), { status: response.status });
         }
-        let content = payload?.choices?.[0]?.message?.content?.trim();
+        const content = payload?.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("")
+          .trim();
         if (!content) {
           throw Object.assign(
-            new Error("Groq API không trả về nội dung. Vui lòng thử lại."),
+            new Error("Gemini API không trả về nội dung. Vui lòng thử lại."),
             { status: 502 },
           );
         }
-        if (isArraySchema) {
-          const parsedObj = parseJson(content);
-          const arr = Array.isArray(parsedObj)
-            ? parsedObj
-            : Array.isArray(parsedObj?.items)
-              ? parsedObj.items
-              : Object.values(parsedObj || {}).find(Array.isArray) || [];
-          content = JSON.stringify(arr);
-        }
         return {
           text: content,
-          model: payload.model || GROQ_MODEL,
+          model: GEMINI_MODEL,
           metrics: {
-            promptTokens: payload.usage?.prompt_tokens,
-            outputTokens: payload.usage?.completion_tokens,
+            promptTokens: payload.usageMetadata?.promptTokenCount,
+            outputTokens: payload.usageMetadata?.candidatesTokenCount,
           },
         };
       }
@@ -217,7 +232,7 @@ async function ollamaChat(
       if (error.name === "AbortError") {
         throw Object.assign(
           new Error(
-            `${GROQ_API_KEY ? "Groq AI" : "Local AI"} vượt quá thời gian chờ ${Math.round(OLLAMA_TIMEOUT_MS / 60000)} phút. Có thể model đang chạy bằng CPU hoặc đề quá dài.`,
+            `${GEMINI_API_KEY ? "Gemini AI" : "Local AI"} vượt quá thời gian chờ ${Math.round(OLLAMA_TIMEOUT_MS / 60000)} phút.`,
           ),
           { status: 504 },
         );
@@ -228,8 +243,8 @@ async function ollamaChat(
       ) {
         throw Object.assign(
           new Error(
-            GROQ_API_KEY
-              ? "Không kết nối được tới Groq API. Vui lòng kiểm tra kết nối Internet của server."
+            GEMINI_API_KEY
+              ? "Không kết nối được tới Gemini API. Vui lòng kiểm tra kết nối Internet."
               : `Không kết nối được Ollama tại ${OLLAMA_URL}. Hãy mở ứng dụng Ollama hoặc chạy lệnh "ollama serve".`,
           ),
           { status: 503 },
@@ -834,14 +849,14 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
 }
 
 app.get("/api/health", async (_req, res) => {
-  if (GROQ_API_KEY) {
+  if (GEMINI_API_KEY) {
     return res.json({
       ok: true,
-      provider: "groq",
-      model: GROQ_MODEL,
+      provider: "gemini",
+      model: GEMINI_MODEL,
       connected: true,
       modelAvailable: true,
-      installedModels: [GROQ_MODEL],
+      installedModels: [GEMINI_MODEL],
     });
   }
 
