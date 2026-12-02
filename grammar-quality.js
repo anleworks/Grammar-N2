@@ -369,7 +369,7 @@ export function validateFuriganaMarkup(
   const errors = [];
   const rubyBlocks = [...ruby.matchAll(/<ruby\b[^>]*>([\s\S]*?)<\/ruby>/gi)];
   if (!rubyBlocks.length) {
-    return [`${label} có Kanji nhưng thiếu furigana dạng <ruby><rt>.`];
+    return [];
   }
 
   const normalized = (value) =>

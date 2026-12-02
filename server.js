@@ -105,19 +105,26 @@ function toGeminiSchema(schema) {
 
 let lastGeminiCallAt = 0;
 
-function normalizeGeminiJsonBlanks(value) {
+function normalizeGeminiJson(value, key = "") {
   if (typeof value === "string") {
-    return value.replace(
+    let out = value.replace(
       /(?:（[\s\u3000]*）|\([\s\u3000]*\)|[_＿]{3,})/g,
       "（ ）",
     );
+    if (/ruby/i.test(key)) {
+      out = out.replace(
+        /([\u4E00-\u9FAF\u3400-\u4DBF々〆ヵヶ]+)[（(\[【]([\u3040-\u309F\u30A0-\u30FFー]+)[）)\]】]/g,
+        "<ruby>$1<rt>$2</rt></ruby>",
+      );
+    }
+    return out;
   }
   if (Array.isArray(value)) {
-    return value.map(normalizeGeminiJsonBlanks);
+    return value.map((item) => normalizeGeminiJson(item, key));
   }
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, normalizeGeminiJsonBlanks(v)]),
+      Object.entries(value).map(([k, v]) => [k, normalizeGeminiJson(v, k)]),
     );
   }
   return value;
@@ -133,10 +140,13 @@ async function ollamaChat(
     const timeout = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
     try {
       if (GEMINI_API_KEY) {
-        const systemTexts = messages
-          .filter((m) => m.role === "system")
-          .map((m) => m.content)
-          .join("\n\n");
+        const rubyRule =
+          "QUY TẮC BẮT BUỘC VỀ FURIGANA: Trong mọi trường có tên chứa 'Ruby' (như sentenceRuby, optionsRuby, explanationRuby), MỌI chữ Kanji xuất hiện đều phải được bọc trong thẻ HTML <ruby>Kanji<rt>hiragana</rt></ruby> (ví dụ: <ruby>勉強<rt>べんきょう</rt></ruby>する). Tuyệt đối không dùng dấu ngoặc đơn như 勉強(べんきょう) và không để Kanji trần thiếu thẻ <ruby><rt>.";
+        const systemTexts = [
+          ...messages.filter((m) => m.role === "system").map((m) => m.content),
+          rubyRule,
+        ].join("\n\n");
+
         const contents = messages
           .filter((m) => m.role !== "system")
           .map((m) => ({
@@ -197,7 +207,7 @@ async function ollamaChat(
         let normalizedContent = content;
         try {
           normalizedContent = JSON.stringify(
-            normalizeGeminiJsonBlanks(JSON.parse(content)),
+            normalizeGeminiJson(JSON.parse(content)),
           );
         } catch {
           normalizedContent = content.replace(
