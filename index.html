@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>N2 Bunpou Ngữ Pháp JLPT N2</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Noto+Sans+JP:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/styles.css" />
+    <link rel="stylesheet" href="css/pro-extensions.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner">
+        <div
+          class="brand"
+          onclick="document.querySelector('[data-tab=library]').click()"
+        >
+          <span class="brand-badge">JLPT N2</span>
+          <div>
+            <span class="brand-title">N2 Bunpou </span>
+            <span class="brand-sub"
+              >139 Cấu trúc Ngữ pháp - Đề thi JLPT chuẩn</span
+            >
+          </div>
+        </div>
+
+        <div class="header-stats">
+          <span class="stat-pill" id="stat-streak">🔥 0 ngày</span>
+          <span class="stat-pill" id="stat-mastered">✅ 0/139</span>
+          <span class="stat-pill" id="stat-accuracy">🎯 0%</span>
+          <button
+            type="button"
+            class="btn btn-outline btn-xs"
+            id="btn-toggle-furigana"
+          >
+            あ/漢 Furigana: TẮT
+          </button>
+        </div>
+      </div>
+
+      <nav class="nav-bar">
+        <div class="nav-inner">
+          <div class="nav-tabs">
+            <button type="button" class="nav-tab active" data-tab="library">
+              📚 Kho 139 Ngữ Pháp
+            </button>
+            <button type="button" class="nav-tab" data-tab="studio">
+              🎬 Thẻ Học & Animation
+            </button>
+            <button type="button" class="nav-tab" data-tab="practice">
+              ✍️ Luyện Tập Chuyên Sâu
+            </button>
+            <button type="button" class="nav-tab" data-tab="mock">
+              ⏱️ Thi Thử JLPT N2
+            </button>
+            <button type="button" class="nav-tab" data-tab="dashboard">
+              📊 Tiến Độ & Sao Lưu
+            </button>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="main-container">
+      <!-- 1. LIBRARY VIEW -->
+      <section id="view-library" class="view-section active">
+        <div class="library-toolbar">
+          <div class="search-row">
+            <div class="search-input-wrap">
+              <span class="search-icon">🔍</span>
+              <input
+                type="text"
+                id="library-search"
+                class="search-input"
+                placeholder="Tìm theo mẫu ngữ pháp (ví dụ: だけあって, ものの), nghĩa tiếng Việt hoặc số thứ tự..."
+              />
+            </div>
+            <span
+              id="library-result-count"
+              style="
+                align-self: center;
+                font-size: 0.86rem;
+                font-weight: 700;
+                color: var(--text-muted);
+              "
+            ></span>
+          </div>
+          <div class="filter-chips" id="category-chips"></div>
+          <div class="filter-chips" id="status-chips"></div>
+        </div>
+        <div class="grammar-grid" id="grammar-grid"></div>
+      </section>
+
+      <!-- 2. STUDIO VIEW -->
+      <section id="view-studio" class="view-section">
+        <div id="studio-content"></div>
+      </section>
+
+      <!-- 3. PRACTICE VIEW -->
+      <section id="view-practice" class="view-section">
+        <div class="panel-card" style="margin-bottom: 18px">
+          <h2 style="font-size: 1.15rem; font-weight: 900; margin-bottom: 14px">
+            ✍️ Thiết lập bài luyện tập Ngữ pháp JLPT N2
+          </h2>
+          <div class="quiz-setup-grid">
+            <div class="form-group">
+              <label for="prac-mode">Chế độ chọn ngữ pháp</label>
+              <select id="prac-mode" class="form-select">
+                <option value="random">🎲 Ngẫu nhiên toàn bộ 139 mẫu</option>
+                <option value="weakness">
+                  ⚠️ Ưu tiên mẫu Hay sai / Điểm yếu
+                </option>
+                <option value="daily">📅 Thử thách hôm nay</option>
+                <option value="category">📂 Theo chuyên đề ngữ pháp</option>
+                <option value="single">🎯 Luyện 1 mẫu ngữ pháp cụ thể</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="prac-cat-wrap" style="display: none">
+              <label for="prac-category">Chọn chuyên đề</label>
+              <select id="prac-category" class="form-select"></select>
+            </div>
+
+            <div class="form-group" id="prac-single-wrap" style="display: none">
+              <label for="prac-single-card">Chọn mẫu ngữ pháp</label>
+              <select id="prac-single-card" class="form-select"></select>
+            </div>
+
+            <div class="form-group">
+              <label for="prac-format">Dạng bài JLPT N2</label>
+              <select id="prac-format" class="form-select">
+                <option value="mixed">
+                  🔥 Hỗn hợp chuẩn (Trắc nghiệm + Sắp xếp ★)
+                </option>
+                <option value="bunpou1">
+                  1️⃣ 文の文法1 (Trắc nghiệm điền khuyết)
+                </option>
+                <option value="bunpou2">
+                  2️⃣ 文の文法2 ★ (Sắp xếp trật tự câu)
+                </option>
+                <option value="bunshou">3️⃣ 文章の文法 (Đục lỗ đoạn văn)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="prac-difficulty">Độ khó</label>
+              <select id="prac-difficulty" class="form-select">
+                <option value="basic">Cơ bản</option>
+                <option value="intermediate" selected>
+                  Trung cấp (Chuẩn N2)
+                </option>
+                <option value="advanced">Nâng cao</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="prac-count">Số lượng câu</label>
+              <select id="prac-count" class="form-select">
+                <option value="5">5 câu</option>
+                <option value="10" selected>10 câu</option>
+                <option value="15">15 câu</option>
+                <option value="20">20 câu</option>
+                <option value="all">Tất cả cấu trúc trong bộ lọc (tối đa 139)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 10px">
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="btn-start-practice"
+            >
+              🚀 Bắt đầu luyện tập
+            </button>
+            <button type="button" class="btn btn-outline" id="btn-ai-practice">
+              ✨ Tạo câu hỏi thông minh
+            </button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <button type="button" class="btn btn-outline" id="btn-view-saved-ai">
+            📚 Câu hỏi AI đã lưu (<span id="saved-ai-count">0</span>)
+          </button>
+        </div>
+        <div id="saved-ai-panel" class="panel-card" hidden style="margin-top:12px;"></div>
+        <div id="practice-stage"></div>
+      </section>
+
+      <!-- 4. MOCK EXAM VIEW -->
+      <section id="view-mock" class="view-section">
+        <div id="mock-stage"></div>
+        <section class="ai-mock-launch panel-card" aria-label="AI-generated JLPT N2 mock test">
+          <div id="ai-mock-stage"></div>
+        </section>
+      </section>
+
+      <!-- 5. DASHBOARD VIEW -->
+      <section id="view-dashboard" class="view-section">
+        <div id="dashboard-content"></div>
+      </section>
+    </main>
+
+    <div class="toast" id="app-toast"></div>
+
+    <!-- Core Data & Engines -->
+    <script src="js/data-139.js"></script>
+    <script src="js/data-batch-2.js"></script>
+    <script src="js/data-batch-3.js"></script>
+    <script src="js/data-batch-4.js"></script>
+    <script src="js/storage-engine.js"></script>
+    <script src="js/animations-139.js"></script>
+    <script src="js/grammar-matcher.js"></script>
+    <script src="js/exercises-bank.js"></script>
+    <script src="js/pro-extensions.js"></script>
+    <script src="js/memory-hooks-139.js"></script>
+    <script src="config.js"></script>
+    <script src="js/ai-service.js"></script>
+    <script src="js/app.js"></script>
+    <script src="js/ai-mock-exam.js"></script>
+  </body>
+</html>

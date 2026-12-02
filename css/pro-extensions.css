@@ -1,0 +1,1112 @@
+/* N2 Bunpou Studio PRO — Non-Invasive Extension Stylesheet */
+
+/* 1. Sumi Dark Mode Theme Variables */
+body.dark-theme {
+  --bg-cream: #181513;
+  --bg-card: #221e1b;
+  --bg-soft: #2d2723;
+  --bg-hover: #362f2a;
+  --primary: #e57c54;
+  --primary-hover: #f08d67;
+  --primary-light: rgba(229, 124, 84, 0.16);
+  --secondary: #589987;
+  --secondary-hover: #6bb09d;
+  --secondary-light: rgba(88, 153, 135, 0.16);
+  --accent-gold: #eab349;
+  --accent-gold-bg: rgba(234, 179, 73, 0.14);
+  --text-main: #f2ece1;
+  --text-muted: #b3a798;
+  --border-soft: #3b332d;
+  --success: #45b376;
+  --success-bg: rgba(69, 179, 118, 0.15);
+  --danger: #eb6363;
+  --danger-bg: rgba(235, 99, 99, 0.15);
+  --warning: #e09b46;
+  --warning-bg: rgba(224, 155, 70, 0.15);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+body.dark-theme .nav-bar {
+  background: #1d1917;
+}
+
+body.dark-theme .order-slot,
+body.dark-theme .memory-keyword-pill {
+  background: #2a2420;
+  color: var(--text-main);
+}
+
+body.dark-theme .anim-svg-canvas {
+  background: #241f1c;
+}
+
+body.dark-theme .memory-tip-box {
+  background: linear-gradient(135deg, #2b2418 0%, #332919 100%);
+  border-color: #6b5226;
+}
+
+body.dark-theme .memory-tip-title,
+body.dark-theme .memory-tip-formula {
+  color: #f3c873;
+}
+
+body.dark-theme .g-card-tip {
+  background: rgba(234, 179, 73, 0.14);
+  border-color: rgba(234, 179, 73, 0.32);
+  color: #f0cf8b;
+}
+
+/* 2. Romaji Quick Suggestion Bar under Library Search */
+.ext-romaji-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-gold-bg);
+  border: 1px solid var(--accent-gold);
+  font-size: 0.85rem;
+}
+
+.ext-romaji-chip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  color: var(--text-main);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ext-romaji-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* 3. Studio Quick Study Toolbar & Cloze Mode */
+.ext-studio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.ext-romaji-tag {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--secondary);
+  background: var(--secondary-light);
+  padding: 2px 10px;
+  border-radius: 999px;
+  display: inline-block;
+  margin-bottom: 6px;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask {
+  background: var(--primary);
+  color: transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  user-select: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask:hover,
+body.ext-cloze-mode .jp-interactive-block.is-revealed .ext-cloze-mask {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+/* Personal Note Box in Studio */
+.ext-note-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-cream);
+  border: 1.5px dashed var(--border-soft);
+}
+
+.ext-note-textarea {
+  width: 100%;
+  min-height: 68px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.ext-note-textarea:focus {
+  outline: none;
+  border-color: var(--secondary);
+}
+
+/* 4. SRS Flashcard Active Recall Stage */
+.ext-flashcard-wrap {
+  perspective: 1100px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.ext-flashcard {
+  background: var(--bg-card);
+  border: 2px solid var(--border-soft);
+  border-radius: 22px;
+  padding: 28px 24px;
+  min-height: 330px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ext-flashcard:hover {
+  border-color: var(--primary);
+}
+
+.ext-fc-front-center {
+  text-align: center;
+  padding: 28px 10px;
+}
+
+.ext-fc-grammar {
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: var(--text-main);
+  margin: 10px 0 8px;
+}
+
+.ext-fc-hint {
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.ext-fc-back {
+  animation: fadeIn 0.2s ease;
+}
+
+/* 5. Side-by-Side Comparison Matrix */
+.ext-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.ext-compare-col {
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ext-compare-col.highlight {
+  border-color: var(--primary);
+}
+
+/* 6. Command Palette Modal (Ctrl+K) */
+.ext-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 17, 15, 0.58);
+  backdrop-filter: blur(3px);
+  z-index: 1200;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 72px 16px 24px;
+}
+
+.ext-cmd-backdrop.open {
+  display: flex;
+}
+
+.ext-cmd-modal {
+  width: 100%;
+  max-width: 640px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.ext-cmd-header {
+  padding: 14px 16px;
+  border-bottom: 1.5px solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ext-cmd-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ext-cmd-input:focus {
+  outline: none;
+}
+
+.ext-cmd-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.ext-cmd-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ext-cmd-item:hover,
+.ext-cmd-item.selected {
+  background: var(--bg-soft);
+  border-color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .ext-fc-grammar {
+    font-size: 1.9rem;
+  }
+}
+/* N2 Bunpou Studio PRO — Non-Invasive Extension Stylesheet */
+
+/* 1. Sumi Dark Mode Theme Variables */
+body.dark-theme {
+  --bg-cream: #181513;
+  --bg-card: #221e1b;
+  --bg-soft: #2d2723;
+  --bg-hover: #362f2a;
+  --primary: #e57c54;
+  --primary-hover: #f08d67;
+  --primary-light: rgba(229, 124, 84, 0.16);
+  --secondary: #589987;
+  --secondary-hover: #6bb09d;
+  --secondary-light: rgba(88, 153, 135, 0.16);
+  --accent-gold: #eab349;
+  --accent-gold-bg: rgba(234, 179, 73, 0.14);
+  --text-main: #f2ece1;
+  --text-muted: #b3a798;
+  --border-soft: #3b332d;
+  --success: #45b376;
+  --success-bg: rgba(69, 179, 118, 0.15);
+  --danger: #eb6363;
+  --danger-bg: rgba(235, 99, 99, 0.15);
+  --warning: #e09b46;
+  --warning-bg: rgba(224, 155, 70, 0.15);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+body.dark-theme .nav-bar {
+  background: #1d1917;
+}
+body.dark-theme .order-slot,
+body.dark-theme .memory-keyword-pill {
+  background: #2a2420;
+  color: var(--text-main);
+}
+body.dark-theme .anim-svg-canvas {
+  background: #241f1c;
+}
+body.dark-theme .memory-tip-box {
+  background: linear-gradient(135deg, #2b2418 0%, #332919 100%);
+  border-color: #6b5226;
+}
+body.dark-theme .memory-tip-title,
+body.dark-theme .memory-tip-formula {
+  color: #f3c873;
+}
+body.dark-theme .g-card-tip {
+  background: rgba(234, 179, 73, 0.14);
+  border-color: rgba(234, 179, 73, 0.32);
+  color: #f0cf8b;
+}
+
+/* 2. Memory Hook Box (Studio & SRS Flashcards) */
+.ext-hook-box {
+  margin: 12px 0;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff8eb 0%, #fef0d5 100%);
+  border: 1.5px solid #e6be72;
+  color: #5c3d0c;
+  box-shadow: 0 3px 10px rgba(217, 155, 38, 0.1);
+}
+
+body.dark-theme .ext-hook-box {
+  background: linear-gradient(135deg, #2d2314 0%, #382b17 100%);
+  border-color: #7c5c25;
+  color: #f6d896;
+}
+
+.ext-hook-title {
+  font-size: 0.76rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #b4690e;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.dark-theme .ext-hook-title {
+  color: #f3b84b;
+}
+
+.ext-hook-text {
+  font-size: 0.94rem;
+  font-weight: 800;
+  line-height: 1.48;
+}
+
+/* Compact Hook & Register on Library Grid Cards */
+.ext-card-hook-mini {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--accent-gold-bg);
+  border: 1px dashed var(--accent-gold);
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.ext-register-badge {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  margin-left: 6px;
+}
+
+/* Confusable Quick Jump Bar in Studio */
+.ext-confusable-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+
+/* 3. Romaji Quick Suggestion Bar under Library Search */
+.ext-romaji-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-gold-bg);
+  border: 1px solid var(--accent-gold);
+  font-size: 0.85rem;
+}
+
+.ext-romaji-chip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  color: var(--text-main);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ext-romaji-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* 4. Studio Quick Study Toolbar & Cloze Mode */
+.ext-studio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.ext-romaji-tag {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--secondary);
+  background: var(--secondary-light);
+  padding: 2px 10px;
+  border-radius: 999px;
+  display: inline-block;
+  margin-bottom: 6px;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask {
+  background: var(--primary);
+  color: transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  user-select: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask:hover,
+body.ext-cloze-mode .jp-interactive-block.is-revealed .ext-cloze-mask {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.ext-note-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-cream);
+  border: 1.5px dashed var(--border-soft);
+}
+
+.ext-note-textarea {
+  width: 100%;
+  min-height: 68px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.ext-note-textarea:focus {
+  outline: none;
+  border-color: var(--secondary);
+}
+
+/* 5. SRS Flashcard Active Recall Stage */
+.ext-flashcard-wrap {
+  perspective: 1100px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.ext-flashcard {
+  background: var(--bg-card);
+  border: 2px solid var(--border-soft);
+  border-radius: 22px;
+  padding: 28px 24px;
+  min-height: 330px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ext-flashcard:hover {
+  border-color: var(--primary);
+}
+.ext-fc-front-center {
+  text-align: center;
+  padding: 28px 10px;
+}
+.ext-fc-grammar {
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: var(--text-main);
+  margin: 10px 0 8px;
+}
+.ext-fc-hint {
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+.ext-fc-back {
+  animation: fadeIn 0.2s ease;
+}
+
+/* 6. Side-by-Side Comparison Matrix */
+.ext-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.ext-compare-col {
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ext-compare-col.highlight {
+  border-color: var(--primary);
+}
+
+/* 7. Command Palette Modal (Ctrl+K) */
+.ext-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 17, 15, 0.58);
+  backdrop-filter: blur(3px);
+  z-index: 1200;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 72px 16px 24px;
+}
+
+.ext-cmd-backdrop.open {
+  display: flex;
+}
+
+.ext-cmd-modal {
+  width: 100%;
+  max-width: 640px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.ext-cmd-header {
+  padding: 14px 16px;
+  border-bottom: 1.5px solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ext-cmd-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ext-cmd-input:focus {
+  outline: none;
+}
+.ext-cmd-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.ext-cmd-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ext-cmd-item:hover,
+.ext-cmd-item.selected {
+  background: var(--bg-soft);
+  border-color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .ext-fc-grammar {
+    font-size: 1.9rem;
+  }
+}
+/* N2 Bunpou Studio PRO — Non-Invasive Extension Stylesheet */
+
+/* 1. Sumi Dark Mode Theme Variables */
+body.dark-theme {
+  --bg-cream: #181513;
+  --bg-card: #221e1b;
+  --bg-soft: #2d2723;
+  --bg-hover: #362f2a;
+  --primary: #e57c54;
+  --primary-hover: #f08d67;
+  --primary-light: rgba(229, 124, 84, 0.16);
+  --secondary: #589987;
+  --secondary-hover: #6bb09d;
+  --secondary-light: rgba(88, 153, 135, 0.16);
+  --accent-gold: #eab349;
+  --accent-gold-bg: rgba(234, 179, 73, 0.14);
+  --text-main: #f2ece1;
+  --text-muted: #b3a798;
+  --border-soft: #3b332d;
+  --success: #45b376;
+  --success-bg: rgba(69, 179, 118, 0.15);
+  --danger: #eb6363;
+  --danger-bg: rgba(235, 99, 99, 0.15);
+  --warning: #e09b46;
+  --warning-bg: rgba(224, 155, 70, 0.15);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+body.dark-theme .nav-bar {
+  background: #1d1917;
+}
+body.dark-theme .order-slot,
+body.dark-theme .memory-keyword-pill {
+  background: #2a2420;
+  color: var(--text-main);
+}
+body.dark-theme .anim-svg-canvas {
+  background: #241f1c;
+}
+body.dark-theme .memory-tip-box {
+  background: linear-gradient(135deg, #2b2418 0%, #332919 100%);
+  border-color: #6b5226;
+}
+body.dark-theme .memory-tip-title,
+body.dark-theme .memory-tip-formula {
+  color: #f3c873;
+}
+body.dark-theme .g-card-tip {
+  background: rgba(234, 179, 73, 0.14);
+  border-color: rgba(234, 179, 73, 0.32);
+  color: #f0cf8b;
+}
+
+/* 2. Memory Hook Box (Studio & SRS Flashcards) */
+.ext-hook-box {
+  margin: 12px 0;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff8eb 0%, #fef0d5 100%);
+  border: 1.5px solid #e6be72;
+  color: #5c3d0c;
+  box-shadow: 0 3px 10px rgba(217, 155, 38, 0.1);
+}
+
+body.dark-theme .ext-hook-box {
+  background: linear-gradient(135deg, #2d2314 0%, #382b17 100%);
+  border-color: #7c5c25;
+  color: #f6d896;
+}
+
+.ext-hook-title {
+  font-size: 0.76rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #b4690e;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.dark-theme .ext-hook-title {
+  color: #f3b84b;
+}
+
+.ext-hook-text {
+  font-size: 0.94rem;
+  font-weight: 800;
+  line-height: 1.48;
+}
+
+/* Compact Hook & Register on Library Grid Cards */
+.ext-card-hook-mini {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--accent-gold-bg);
+  border: 1px dashed var(--accent-gold);
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.ext-register-badge {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  margin-left: 6px;
+}
+
+/* Confusable Quick Jump Bar in Studio */
+.ext-confusable-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+
+/* 3. Romaji Quick Suggestion Bar under Library Search */
+.ext-romaji-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-gold-bg);
+  border: 1px solid var(--accent-gold);
+  font-size: 0.85rem;
+}
+
+.ext-romaji-chip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  color: var(--text-main);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ext-romaji-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* 4. Studio Quick Study Toolbar & Cloze Mode */
+.ext-studio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.ext-romaji-tag {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--secondary);
+  background: var(--secondary-light);
+  padding: 2px 10px;
+  border-radius: 999px;
+  display: inline-block;
+  margin-bottom: 6px;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask {
+  background: var(--primary);
+  color: transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  user-select: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+body.ext-cloze-mode .example-jp .ext-cloze-mask:hover,
+body.ext-cloze-mode .jp-interactive-block.is-revealed .ext-cloze-mask {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.ext-note-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-cream);
+  border: 1.5px dashed var(--border-soft);
+}
+
+.ext-note-textarea {
+  width: 100%;
+  min-height: 68px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.ext-note-textarea:focus {
+  outline: none;
+  border-color: var(--secondary);
+}
+
+/* 5. SRS Flashcard Active Recall Stage */
+.ext-flashcard-wrap {
+  perspective: 1100px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.ext-flashcard {
+  background: var(--bg-card);
+  border: 2px solid var(--border-soft);
+  border-radius: 22px;
+  padding: 28px 24px;
+  min-height: 330px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ext-flashcard:hover {
+  border-color: var(--primary);
+}
+.ext-fc-front-center {
+  text-align: center;
+  padding: 28px 10px;
+}
+.ext-fc-grammar {
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: var(--text-main);
+  margin: 10px 0 8px;
+}
+.ext-fc-hint {
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+.ext-fc-back {
+  animation: fadeIn 0.2s ease;
+}
+
+/* 6. Side-by-Side Comparison Matrix */
+.ext-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.ext-compare-col {
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ext-compare-col.highlight {
+  border-color: var(--primary);
+}
+
+/* 7. Command Palette Modal (Ctrl+K) */
+.ext-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 17, 15, 0.58);
+  backdrop-filter: blur(3px);
+  z-index: 1200;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 72px 16px 24px;
+}
+
+.ext-cmd-backdrop.open {
+  display: flex;
+}
+
+.ext-cmd-modal {
+  width: 100%;
+  max-width: 640px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-soft);
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.ext-cmd-header {
+  padding: 14px 16px;
+  border-bottom: 1.5px solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ext-cmd-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ext-cmd-input:focus {
+  outline: none;
+}
+.ext-cmd-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.ext-cmd-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ext-cmd-item:hover,
+.ext-cmd-item.selected {
+  background: var(--bg-soft);
+  border-color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .ext-fc-grammar {
+    font-size: 1.9rem;
+  }
+}
+
+/* AI generation feedback */
+.ai-generation-status {
+  display: flex; align-items: center; gap: 10px; min-height: 0;
+  margin-top: 10px; color: var(--text-muted); font-size: .9rem; font-weight: 700;
+}
+.ai-spinner {
+  width: 18px; height: 18px; flex: 0 0 18px; border: 2px solid var(--border-soft);
+  border-top-color: var(--primary); border-radius: 50%; animation: ai-spin .75s linear infinite;
+}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+.ai-mock-launch { margin-bottom: 18px; }
+.ai-mock-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:18px; }
+.ai-mock-header h2 { margin:8px 0 5px; font-size:1.25rem; font-weight:900; }
+.ai-mock-header p,.ai-mock-hint,.ai-mock-disclaimer { color:var(--text-muted); font-size:.9rem; }
+.ai-mock-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ai-mock-actions label { font-size:.85rem; font-weight:700; }
+.ai-mock-actions select { min-width:100px; }
+.ai-mock-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin:16px 0; }
+.ai-mock-question { padding:16px; margin:12px 0; border:1px solid var(--border-soft); border-radius:14px; background:var(--bg-card); }
+.ai-mock-q-label { color:var(--secondary); font-size:.82rem; font-weight:900; margin-bottom:8px; }
+.ai-mock-prompt { font-size:1.12rem; font-weight:800; margin-bottom:12px; }
+.ai-mock-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }
+.ai-mock-options .option-btn.selected { border-color:var(--primary); background:var(--primary-light); }
+.ai-mock-feedback { margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--bg-soft); font-size:.88rem; }
+.ai-mock-result { text-align:center; padding:16px; margin:14px 0; border-radius:12px; background:var(--secondary-light); }
+.ai-mock-result strong { color:var(--secondary); font-size:1.2rem; }
+.ai-mock-history { margin-top:18px; padding-top:14px; border-top:1px solid var(--border-soft); }
+.ai-mock-history summary { cursor:pointer; font-weight:800; }
+.ai-mock-history-item { padding:9px 0 9px 14px; }
+.ai-mock-history-item p,.ai-mock-history-item li { font-size:.84rem; color:var(--text-muted); }
+.ai-mock-disclaimer { margin-top:14px; font-size:.78rem; }
+
+
+/* Compact JLPT N2 mock exam */
+.ai-mock-blueprint{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;background:var(--bg-soft)}
+.ai-mock-blueprint span{display:inline-flex;gap:7px;align-items:center;padding:5px 9px;border-radius:8px;background:var(--bg-card);font-size:.84rem;font-weight:700}
+.ai-mock-blueprint b{color:var(--primary)}
+.ai-mock-hint{padding:16px;border:1px solid var(--border-soft);border-radius:14px;background:var(--bg-card)}
+.ai-mock-hint h3{margin-top:0;color:var(--text-main)}
+.ai-mock-toolbar{position:sticky;top:8px;z-index:5;padding:10px 12px;border:1px solid var(--border-soft);border-radius:12px;background:var(--bg-card);box-shadow:0 4px 18px rgba(0,0,0,.06)}
+.ai-mock-timer{font-variant-numeric:tabular-nums;font-weight:900;font-size:1.15rem;color:var(--primary)}
+.ai-mock-section{margin-top:20px}
+.ai-mock-section>h3{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg-soft);font-size:1rem}
+.ai-mock-section>h3 small{font-size:.78rem;color:var(--text-muted)}
+.ai-mock-passage{white-space:pre-wrap;line-height:1.9;padding:13px;margin:8px 0 12px;border-left:3px solid var(--primary);border-radius:8px;background:var(--bg-soft)}
+.ai-mock-listen{display:flex;align-items:center;gap:10px;margin:8px 0 12px}
+.ai-mock-listen small{color:var(--text-muted);font-size:.8rem}
+.ai-mock-history-tools{display:flex;justify-content:flex-end;padding:10px 0}
+.ai-mock-history-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--border-soft)}
+.ai-mock-history-item p{margin:4px 0 0;color:var(--text-muted);font-size:.82rem}
+.ai-mock-feedback{line-height:1.65}
+@media(max-width:640px){.ai-mock-toolbar{position:static}.ai-mock-actions{width:100%}.ai-mock-actions select{flex:1}.ai-mock-blueprint{gap:5px}.ai-mock-blueprint span{font-size:.76rem}.ai-mock-history-item{align-items:flex-start}}
