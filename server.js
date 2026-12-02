@@ -169,39 +169,83 @@ async function ollamaChat(
           body.systemInstruction = { parts: [{ text: systemTexts }] };
         }
 
-        const waitMs = Math.max(0, 4200 - (Date.now() - lastGeminiCallAt));
-        if (waitMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, waitMs));
-        }
-        lastGeminiCallAt = Date.now();
+        const candidateModels = [
+          ...new Set([
+            GEMINI_MODEL,
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+          ]),
+        ];
+        let payload = {};
+        let content = "";
+        let usedModel = GEMINI_MODEL;
+        let lastError = null;
 
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": GEMINI_API_KEY,
+        for (let i = 0; i < candidateModels.length; i += 1) {
+          const modelName = candidateModels[i];
+          const waitMs = Math.max(0, 4200 - (Date.now() - lastGeminiCallAt));
+          if (waitMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+          lastGeminiCallAt = Date.now();
+
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": GEMINI_API_KEY,
+              },
+              body: JSON.stringify(body),
+              signal: controller.signal,
             },
-            body: JSON.stringify(body),
-            signal: controller.signal,
-          },
-        );
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          const message =
-            payload?.error?.message || `Gemini HTTP ${response.status}`;
-          throw Object.assign(new Error(message), { status: response.status });
-        }
-        const content = payload?.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text || "")
-          .join("")
-          .trim();
-        if (!content) {
-          throw Object.assign(
-            new Error("Gemini API không trả về nội dung. Vui lòng thử lại."),
-            { status: 502 },
           );
+          payload = await response.json().catch(() => ({}));
+
+          if (!response.ok) {
+            const message =
+              payload?.error?.message || `Gemini HTTP ${response.status}`;
+            lastError = Object.assign(new Error(message), {
+              status: response.status,
+            });
+            const isRetryable =
+              response.status === 429 ||
+              response.status === 503 ||
+              response.status === 500 ||
+              /high demand|overloaded|unavailable|quota|rate limit|try again/i.test(
+                message,
+              );
+            if (isRetryable && i < candidateModels.length - 1) {
+              continue;
+            }
+            throw lastError;
+          }
+
+          const extracted = payload?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || "")
+            .join("")
+            .trim();
+
+          if (!extracted) {
+            lastError = Object.assign(
+              new Error("Gemini API không trả về nội dung. Vui lòng thử lại."),
+              { status: 502 },
+            );
+            if (i < candidateModels.length - 1) {
+              continue;
+            }
+            throw lastError;
+          }
+
+          content = extracted;
+          usedModel = modelName;
+          lastError = null;
+          break;
+        }
+
+        if (lastError) {
+          throw lastError;
         }
 
         let normalizedContent = content;
@@ -218,7 +262,7 @@ async function ollamaChat(
 
         return {
           text: normalizedContent,
-          model: GEMINI_MODEL,
+          model: usedModel,
           metrics: {
             promptTokens: payload.usageMetadata?.promptTokenCount,
             outputTokens: payload.usageMetadata?.candidatesTokenCount,
