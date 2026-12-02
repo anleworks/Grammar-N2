@@ -25,6 +25,10 @@ const OLLAMA_URL = (process.env.OLLAMA_URL || "http://127.0.0.1:11434").replace(
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen2.5:7b";
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS || 480000);
 const NUM_CTX = Number(process.env.OLLAMA_NUM_CTX || 8192);
+const GROQ_API_KEY = (process.env.GROQ_API_KEY || "").trim();
+const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+const ACTIVE_PROVIDER = GROQ_API_KEY ? "groq" : "ollama";
+const ACTIVE_MODEL = GROQ_API_KEY ? GROQ_MODEL : OLLAMA_MODEL;
 
 const allowedOrigins = (
   process.env.ALLOWED_ORIGINS ||
@@ -34,8 +38,17 @@ const allowedOrigins = (
   .map((v) => v.trim())
   .filter(Boolean);
 
+if (process.env.RENDER_EXTERNAL_URL) {
+  allowedOrigins.push(process.env.RENDER_EXTERNAL_URL.replace(/\/$/, ""));
+}
+
 app.disable("x-powered-by");
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(
   cors({
     origin(origin, callback) {
@@ -49,6 +62,7 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "300kb", strict: true }));
+app.use(express.static("."));
 app.use(
   "/api/",
   rateLimit({
@@ -79,6 +93,75 @@ async function ollamaChat(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
     try {
+      if (GROQ_API_KEY) {
+        const isArraySchema = schema?.type === "array";
+        const effectiveSchema = isArraySchema
+          ? {
+              type: "object",
+              properties: { items: schema },
+              required: ["items"],
+            }
+          : schema;
+        const schemaNote = effectiveSchema
+          ? `\nBẮT BUỘC trả về duy nhất JSON hợp lệ (không markdown) đúng theo JSON Schema sau:\n${JSON.stringify(effectiveSchema)}`
+          : "\nBẮT BUỘC trả về duy nhất JSON hợp lệ.";
+
+        const response = await fetch(
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${GROQ_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: GROQ_MODEL,
+              messages: [
+                {
+                  role: "system",
+                  content: `Respond in valid JSON.${schemaNote}`,
+                },
+                ...messages,
+              ],
+              temperature,
+              max_tokens: Math.min(numPredict, 8192),
+              response_format: { type: "json_object" },
+            }),
+            signal: controller.signal,
+          },
+        );
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const message =
+            payload?.error?.message || `Groq HTTP ${response.status}`;
+          throw Object.assign(new Error(message), { status: response.status });
+        }
+        let content = payload?.choices?.[0]?.message?.content?.trim();
+        if (!content) {
+          throw Object.assign(
+            new Error("Groq API không trả về nội dung. Vui lòng thử lại."),
+            { status: 502 },
+          );
+        }
+        if (isArraySchema) {
+          const parsedObj = parseJson(content);
+          const arr = Array.isArray(parsedObj)
+            ? parsedObj
+            : Array.isArray(parsedObj?.items)
+              ? parsedObj.items
+              : Object.values(parsedObj || {}).find(Array.isArray) || [];
+          content = JSON.stringify(arr);
+        }
+        return {
+          text: content,
+          model: payload.model || GROQ_MODEL,
+          metrics: {
+            promptTokens: payload.usage?.prompt_tokens,
+            outputTokens: payload.usage?.completion_tokens,
+          },
+        };
+      }
+
       const response = await fetch(`${OLLAMA_URL}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -134,7 +217,7 @@ async function ollamaChat(
       if (error.name === "AbortError") {
         throw Object.assign(
           new Error(
-            `Local AI vượt quá thời gian chờ ${Math.round(OLLAMA_TIMEOUT_MS / 60000)} phút. Có thể model đang chạy bằng CPU hoặc đề quá dài.`,
+            `${GROQ_API_KEY ? "Groq AI" : "Local AI"} vượt quá thời gian chờ ${Math.round(OLLAMA_TIMEOUT_MS / 60000)} phút. Có thể model đang chạy bằng CPU hoặc đề quá dài.`,
           ),
           { status: 504 },
         );
@@ -145,7 +228,9 @@ async function ollamaChat(
       ) {
         throw Object.assign(
           new Error(
-            `Không kết nối được Ollama tại ${OLLAMA_URL}. Hãy mở ứng dụng Ollama hoặc chạy lệnh "ollama serve".`,
+            GROQ_API_KEY
+              ? "Không kết nối được tới Groq API. Vui lòng kiểm tra kết nối Internet của server."
+              : `Không kết nối được Ollama tại ${OLLAMA_URL}. Hãy mở ứng dụng Ollama hoặc chạy lệnh "ollama serve".`,
           ),
           { status: 503 },
         );
@@ -280,7 +365,10 @@ const mockExamItemSchema = {
     prompt: stringField,
     fullJp: stringField,
     grammar: stringField,
-    grammarType: { type: "string", enum: ["bunpou1", "bunpou2", "bunshou", ""] },
+    grammarType: {
+      type: "string",
+      enum: ["bunpou1", "bunpou2", "bunshou", ""],
+    },
     optionGrammarPoints: {
       type: "array",
       minItems: 0,
@@ -324,7 +412,9 @@ function validateGrammarCard(card) {
         card[key].length <= 300,
     ) &&
     ["nuance", "commonMistake", "memoryCore"].every(
-      (key) => card[key] === undefined || (typeof card[key] === "string" && card[key].length <= 900),
+      (key) =>
+        card[key] === undefined ||
+        (typeof card[key] === "string" && card[key].length <= 900),
     )
   );
 }
@@ -407,8 +497,10 @@ KIỂM ĐỊNH NGỮ PHÁP TOÀN CỤC — ÁP DỤNG CHO MỌI CẤU TRÚC TRON
  * Chuẩn hóa, khử trùng lặp biên, đồng bộ fullJp và tự xáo trộn 4 mảnh cho 文の文法2.
  */
 function buildBunpou2Question(q, cardOrGrammar) {
-  const cardGrammar = typeof cardOrGrammar === "object" ? cardOrGrammar?.grammar : cardOrGrammar;
-  const cardFormation = typeof cardOrGrammar === "object" ? cardOrGrammar?.formation : "";
+  const cardGrammar =
+    typeof cardOrGrammar === "object" ? cardOrGrammar?.grammar : cardOrGrammar;
+  const cardFormation =
+    typeof cardOrGrammar === "object" ? cardOrGrammar?.formation : "";
   const cleanPiece = (v) =>
     cleanText(v)
       .normalize("NFKC")
@@ -465,8 +557,15 @@ function buildBunpou2Question(q, cardOrGrammar) {
   ) {
     return { error: "Câu hoàn chỉnh sau khi ghép quá ngắn hoặc không hợp lệ." };
   }
-  if (!rawFull || normalizeJapaneseForCompare(assembled) !== normalizeJapaneseForCompare(rawFull)) {
-    return { error: "fullJp không khớp chính xác với prefix + 4 mảnh theo đúng thứ tự + suffix. Hãy tạo lại đồng bộ." };
+  if (
+    !rawFull ||
+    normalizeJapaneseForCompare(assembled) !==
+      normalizeJapaneseForCompare(rawFull)
+  ) {
+    return {
+      error:
+        "fullJp không khớp chính xác với prefix + 4 mảnh theo đúng thứ tự + suffix. Hãy tạo lại đồng bộ.",
+    };
   }
   const proposedStarSlot =
     Number.isInteger(q.starSlot) && q.starSlot >= 0 && q.starSlot <= 3
@@ -475,9 +574,16 @@ function buildBunpou2Question(q, cardOrGrammar) {
   // ★ belongs to the ordered sentence position where the target pattern is
   // completed. Derive it server-side so a Qwen off-by-one value is repaired
   // automatically instead of rejecting an otherwise valid sentence.
-  const resolvedStar = resolveBunpou2StarSlot(ordered, cardGrammar, proposedStarSlot, cardFormation);
+  const resolvedStar = resolveBunpou2StarSlot(
+    ordered,
+    cardGrammar,
+    proposedStarSlot,
+    cardFormation,
+  );
   if (resolvedStar.starSlot < 0) {
-    return { error: `Không tìm thấy mẫu trọng tâm ${cardGrammar} trong 4 mảnh đã ghép theo thứ tự. Hãy kiểm tra cách chia mảnh câu.` };
+    return {
+      error: `Không tìm thấy mẫu trọng tâm ${cardGrammar} trong 4 mảnh đã ghép theo thứ tự. Hãy kiểm tra cách chia mảnh câu.`,
+    };
   }
   const starSlot = resolvedStar.starSlot;
   const qualityErrors = validateJapaneseSentenceQuality(assembled);
@@ -518,7 +624,9 @@ function buildBunpou2Question(q, cardOrGrammar) {
 
 function validateMockExamQuestions(raw, items, recentQuestions = []) {
   if (!Array.isArray(raw) || raw.length !== 18) {
-    throw new Error(`AI chỉ tạo ${Array.isArray(raw) ? raw.length : 0}/18 câu.`);
+    throw new Error(
+      `AI chỉ tạo ${Array.isArray(raw) ? raw.length : 0}/18 câu.`,
+    );
   }
   const expectedSections = [
     ...Array(4).fill("vocabulary"),
@@ -526,61 +634,125 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
     ...Array(4).fill("reading"),
     ...Array(5).fill("listening"),
   ];
-  const expectedGrammarTypes = ["bunpou1", "bunpou1", "bunpou1", "bunpou2", "bunshou"];
-  const seen = new Set(recentQuestions.map(sentenceFingerprint).filter(Boolean));
-  const hasVietnamese = (value) => /[ăâđêôơưĂÂĐÊÔƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(String(value || ""));
+  const expectedGrammarTypes = [
+    "bunpou1",
+    "bunpou1",
+    "bunpou1",
+    "bunpou2",
+    "bunshou",
+  ];
+  const seen = new Set(
+    recentQuestions.map(sentenceFingerprint).filter(Boolean),
+  );
+  const hasVietnamese = (value) =>
+    /[ăâđêôơưĂÂĐÊÔƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(
+      String(value || ""),
+    );
 
   return raw.map((q, index) => {
     if (
-      !q || q.section !== expectedSections[index] ||
-      typeof q.itemType !== "string" || !q.itemType.trim() ||
-      typeof q.prompt !== "string" || !q.prompt.trim() ||
-      !Array.isArray(q.options) || q.options.length !== 4 ||
-      q.options.some((option) => typeof option !== "string" || !option.trim()) ||
+      !q ||
+      q.section !== expectedSections[index] ||
+      typeof q.itemType !== "string" ||
+      !q.itemType.trim() ||
+      typeof q.prompt !== "string" ||
+      !q.prompt.trim() ||
+      !Array.isArray(q.options) ||
+      q.options.length !== 4 ||
+      q.options.some(
+        (option) => typeof option !== "string" || !option.trim(),
+      ) ||
       new Set(q.options.map(normalizeJapaneseForCompare)).size !== 4 ||
-      !Number.isInteger(q.answer) || q.answer < 0 || q.answer > 3 ||
-      typeof q.explanation !== "string" || !hasVietnamese(q.explanation)
+      !Number.isInteger(q.answer) ||
+      q.answer < 0 ||
+      q.answer > 3 ||
+      typeof q.explanation !== "string" ||
+      !hasVietnamese(q.explanation)
     ) {
-      throw new Error(`Câu ${index + 1} không đạt kiểm định định dạng/đáp án hoặc sai phân bố phần thi.`);
+      throw new Error(
+        `Câu ${index + 1} không đạt kiểm định định dạng/đáp án hoặc sai phân bố phần thi.`,
+      );
     }
 
     if (q.section === "grammar") {
       const expectedType = expectedGrammarTypes[index - 4];
       if (q.grammarType !== expectedType) {
-        throw new Error(`Câu ngữ pháp ${index + 1} phải là dạng ${expectedType}, nhưng AI trả ${q.grammarType || "không khai báo"}.`);
+        throw new Error(
+          `Câu ngữ pháp ${index + 1} phải là dạng ${expectedType}, nhưng AI trả ${q.grammarType || "không khai báo"}.`,
+        );
       }
-      const card = items.find((item) => normalizeJapaneseForCompare(item.grammar) === normalizeJapaneseForCompare(q.grammar));
-      if (!card) throw new Error(`Câu ngữ pháp ${index + 1} không trỏ đến một cấu trúc hợp lệ trong kho 139 mẫu.`);
+      const card = items.find(
+        (item) =>
+          normalizeJapaneseForCompare(item.grammar) ===
+          normalizeJapaneseForCompare(q.grammar),
+      );
+      if (!card)
+        throw new Error(
+          `Câu ngữ pháp ${index + 1} không trỏ đến một cấu trúc hợp lệ trong kho 139 mẫu.`,
+        );
       const sentenceCandidate = String(q.fullJp || q.prompt || "");
       const qualityErrors = validateJapaneseSentenceQuality(sentenceCandidate);
-      if (qualityErrors.length) throw new Error(`Câu ngữ pháp ${index + 1}: ${qualityErrors.join(" ")}`);
-      if (!matchesGrammarPattern(sentenceCandidate, card.grammar, card.formation)) {
-        throw new Error(`Câu ngữ pháp ${index + 1} không thực sự sử dụng cấu trúc ${card.grammar}.`);
+      if (qualityErrors.length)
+        throw new Error(
+          `Câu ngữ pháp ${index + 1}: ${qualityErrors.join(" ")}`,
+        );
+      if (
+        !matchesGrammarPattern(sentenceCandidate, card.grammar, card.formation)
+      ) {
+        throw new Error(
+          `Câu ngữ pháp ${index + 1} không thực sự sử dụng cấu trúc ${card.grammar}.`,
+        );
       }
       if (expectedType === "bunpou1") {
-        const points = Array.isArray(q.optionGrammarPoints) ? q.optionGrammarPoints : [];
+        const points = Array.isArray(q.optionGrammarPoints)
+          ? q.optionGrammarPoints
+          : [];
         const strictErrors = validateBunpou1Candidate({
           sentence: q.prompt,
-          options: q.options.map((text, optionIndex) => ({ text, grammarPoint: points[optionIndex] })),
+          options: q.options.map((text, optionIndex) => ({
+            text,
+            grammarPoint: points[optionIndex],
+          })),
           answer: q.answer,
           grammar: card.grammar,
           formation: card.formation,
         });
         if (strictErrors.length) {
-          throw new Error(`Câu 文の文法1 ${index + 1}: ${strictErrors.join(" ")}`);
+          throw new Error(
+            `Câu 文の文法1 ${index + 1}: ${strictErrors.join(" ")}`,
+          );
         }
-        const expectedFull = String(q.prompt).replace(/[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/, q.options[q.answer]);
-        if (normalizeJapaneseForCompare(expectedFull) !== normalizeJapaneseForCompare(q.fullJp)) {
-          throw new Error(`Câu 文の文法1 ${index + 1}: fullJp không khớp câu sau khi điền phương án đúng.`);
+        const expectedFull = String(q.prompt).replace(
+          /[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/,
+          q.options[q.answer],
+        );
+        if (
+          normalizeJapaneseForCompare(expectedFull) !==
+          normalizeJapaneseForCompare(q.fullJp)
+        ) {
+          throw new Error(
+            `Câu 文の文法1 ${index + 1}: fullJp không khớp câu sau khi điền phương án đúng.`,
+          );
         }
       }
       if (expectedType === "bunpou2") {
-        if (normalizeJapaneseForCompare(q.fullJp) !== normalizeJapaneseForCompare(q.options[q.answer])) {
-          throw new Error(`Câu 文の文法2 ${index + 1}: fullJp phải khớp chính xác lựa chọn đúng về thứ tự mảnh câu.`);
+        if (
+          normalizeJapaneseForCompare(q.fullJp) !==
+          normalizeJapaneseForCompare(q.options[q.answer])
+        ) {
+          throw new Error(
+            `Câu 文の文法2 ${index + 1}: fullJp phải khớp chính xác lựa chọn đúng về thứ tự mảnh câu.`,
+          );
         }
-        const matchingOptions = q.options.filter((option) => normalizeJapaneseForCompare(option) === normalizeJapaneseForCompare(q.fullJp));
+        const matchingOptions = q.options.filter(
+          (option) =>
+            normalizeJapaneseForCompare(option) ===
+            normalizeJapaneseForCompare(q.fullJp),
+        );
         if (matchingOptions.length !== 1) {
-          throw new Error(`Câu 文の文法2 ${index + 1}: chỉ một cách sắp xếp được khớp câu hoàn chỉnh.`);
+          throw new Error(
+            `Câu 文の文法2 ${index + 1}: chỉ một cách sắp xếp được khớp câu hoàn chỉnh.`,
+          );
         }
       }
       if (expectedType === "bunshou") {
@@ -588,17 +760,35 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
         const blankPattern = /\[1\]|[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/g;
         const blanks = passage.match(blankPattern) || [];
         if (blanks.length !== 1) {
-          throw new Error(`Câu 文章の文法 ${index + 1}: đoạn văn phải có đúng một vị trí trống để kiểm tra mạch ý.`);
+          throw new Error(
+            `Câu 文章の文法 ${index + 1}: đoạn văn phải có đúng một vị trí trống để kiểm tra mạch ý.`,
+          );
         }
-        const filledPassage = passage.replace(blankPattern, q.options[q.answer]);
-        if (normalizeJapaneseForCompare(filledPassage) !== normalizeJapaneseForCompare(q.fullJp)) {
-          throw new Error(`Câu 文章の文法 ${index + 1}: fullJp không khớp đoạn văn sau khi điền đáp án.`);
+        const filledPassage = passage.replace(
+          blankPattern,
+          q.options[q.answer],
+        );
+        if (
+          normalizeJapaneseForCompare(filledPassage) !==
+          normalizeJapaneseForCompare(q.fullJp)
+        ) {
+          throw new Error(
+            `Câu 文章の文法 ${index + 1}: fullJp không khớp đoạn văn sau khi điền đáp án.`,
+          );
         }
-        if (!matchesOptionGrammarPattern({
-          text: q.options[q.answer],
-          grammarPoint: q.optionGrammarPoints?.[q.answer] || "",
-        }, card.grammar, card.formation)) {
-          throw new Error(`Câu 文章の文法 ${index + 1}: phương án đúng không dùng cấu trúc trọng tâm ${card.grammar}.`);
+        if (
+          !matchesOptionGrammarPattern(
+            {
+              text: q.options[q.answer],
+              grammarPoint: q.optionGrammarPoints?.[q.answer] || "",
+            },
+            card.grammar,
+            card.formation,
+          )
+        ) {
+          throw new Error(
+            `Câu 文章の文法 ${index + 1}: phương án đúng không dùng cấu trúc trọng tâm ${card.grammar}.`,
+          );
         }
       }
     }
@@ -609,10 +799,18 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
       throw new Error(`Câu nghe ${index + 1} thiếu lời thoại.`);
     }
     const contentFingerprints = [q.prompt, q.passage, q.listeningScript]
-      .map(sentenceFingerprint).filter(Boolean);
-    const fingerprint = sentenceFingerprint(`${q.section}:${q.prompt}${q.passage}${q.listeningScript}`);
-    if (contentFingerprints.some((value) => seen.has(value)) || seen.has(fingerprint)) {
-      throw new Error(`Câu ${index + 1} bị trùng với câu khác hoặc câu đã luyện gần đây.`);
+      .map(sentenceFingerprint)
+      .filter(Boolean);
+    const fingerprint = sentenceFingerprint(
+      `${q.section}:${q.prompt}${q.passage}${q.listeningScript}`,
+    );
+    if (
+      contentFingerprints.some((value) => seen.has(value)) ||
+      seen.has(fingerprint)
+    ) {
+      throw new Error(
+        `Câu ${index + 1} bị trùng với câu khác hoặc câu đã luyện gần đây.`,
+      );
     }
     contentFingerprints.forEach((value) => seen.add(value));
     seen.add(fingerprint);
@@ -623,7 +821,9 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
       fullJp: cleanText(q.fullJp || ""),
       grammar: cleanText(q.grammar || ""),
       grammarType: cleanText(q.grammarType || ""),
-      optionGrammarPoints: Array.isArray(q.optionGrammarPoints) ? q.optionGrammarPoints.map(cleanText) : [],
+      optionGrammarPoints: Array.isArray(q.optionGrammarPoints)
+        ? q.optionGrammarPoints.map(cleanText)
+        : [],
       passage: cleanText(q.passage),
       listeningScript: cleanText(q.listeningScript),
       options: q.options.map(cleanText),
@@ -634,6 +834,17 @@ function validateMockExamQuestions(raw, items, recentQuestions = []) {
 }
 
 app.get("/api/health", async (_req, res) => {
+  if (GROQ_API_KEY) {
+    return res.json({
+      ok: true,
+      provider: "groq",
+      model: GROQ_MODEL,
+      connected: true,
+      modelAvailable: true,
+      installedModels: [GROQ_MODEL],
+    });
+  }
+
   try {
     const response = await fetch(`${OLLAMA_URL}/api/tags`, {
       signal: AbortSignal.timeout(4000),
@@ -653,15 +864,13 @@ app.get("/api/health", async (_req, res) => {
       installedModels: models,
     });
   } catch (error) {
-    return res
-      .status(503)
-      .json({
-        ok: false,
-        provider: "ollama",
-        model: OLLAMA_MODEL,
-        connected: false,
-        error: `Không kết nối được Ollama: ${error.message}`,
-      });
+    return res.status(503).json({
+      ok: false,
+      provider: "ollama",
+      model: OLLAMA_MODEL,
+      connected: false,
+      error: `Không kết nối được Ollama: ${error.message}`,
+    });
   }
 });
 
@@ -692,17 +901,28 @@ app.post("/api/ai/question", async (req, res) => {
       .json({ error: "Dữ liệu mẫu ngữ pháp không hợp lệ." });
   if (!/^[a-z0-9_-]{1,30}$/i.test(difficulty))
     return res.status(400).json({ error: "Độ khó không hợp lệ." });
-  if (!Array.isArray(recentQuestions) || recentQuestions.length > 100 || recentQuestions.some((value) => typeof value !== "string" || value.length > 2000))
-    return res.status(400).json({ error: "Danh sách câu hỏi gần đây không hợp lệ." });
+  if (
+    !Array.isArray(recentQuestions) ||
+    recentQuestions.length > 100 ||
+    recentQuestions.some(
+      (value) => typeof value !== "string" || value.length > 2000,
+    )
+  )
+    return res
+      .status(400)
+      .json({ error: "Danh sách câu hỏi gần đây không hợp lệ." });
   const prompt =
     `Bạn là giáo viên tiếng Nhật chuyên luyện thi JLPT N2. Tạo đúng MỘT câu hỏi 文の文法1 cho cấu trúc được cung cấp.\n` +
     `Mẫu: ${card.grammar}\nNghĩa: ${card.meaning}\nCấu trúc: ${card.formation}\nĐộ khó: ${difficulty}\n` +
-    `Tạo câu tiếng Nhật tự nhiên có đúng một chỗ trống, 4 lựa chọn ngắn. Mỗi options[] phải có grammar là cụm điền, grammarPoint là tên cấu trúc thực sự được dùng trong cụm đó. Cả bốn grammarPoint phải khác nhau; đúng một lựa chọn dùng mẫu trọng tâm và ba lựa chọn còn lại phải dùng ba cấu trúc khác nhau. correctIndex phải trỏ đúng lựa chọn duy nhất. fullJp là câu đã điền đáp án. Furigana dạng ruby HTML an toàn; giải thích ngắn bằng tiếng Việt. Không thêm nội dung ngoài JSON.\n` + grammarQualityInstructions(card);
+    `Tạo câu tiếng Nhật tự nhiên có đúng một chỗ trống, 4 lựa chọn ngắn. Mỗi options[] phải có grammar là cụm điền, grammarPoint là tên cấu trúc thực sự được dùng trong cụm đó. Cả bốn grammarPoint phải khác nhau; đúng một lựa chọn dùng mẫu trọng tâm và ba lựa chọn còn lại phải dùng ba cấu trúc khác nhau. correctIndex phải trỏ đúng lựa chọn duy nhất. fullJp là câu đã điền đáp án. Furigana dạng ruby HTML an toàn; giải thích ngắn bằng tiếng Việt. Không thêm nội dung ngoài JSON.\n` +
+    grammarQualityInstructions(card);
   try {
     let question = null;
     let model = OLLAMA_MODEL;
     let validationError = "Chưa có kết quả.";
-    const seenQuestions = new Set(recentQuestions.map(sentenceFingerprint).filter(Boolean));
+    const seenQuestions = new Set(
+      recentQuestions.map(sentenceFingerprint).filter(Boolean),
+    );
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const result = await ollamaChat(
         [
@@ -711,7 +931,14 @@ app.post("/api/ai/question", async (req, res) => {
             content:
               "Bạn là chuyên gia JLPT N2. Ưu tiên tính tự nhiên và chính xác ngữ pháp hơn việc cố nhét mẫu vào câu. Luôn tự kiểm tra câu hoàn chỉnh trước khi trả JSON.",
           },
-          { role: "user", content: prompt + (attempt ? `\\nLần trước bị từ chối: ${validationError}. Hãy viết lại toàn bộ câu và tự rà soát theo bộ quy tắc chất lượng.` : "") },
+          {
+            role: "user",
+            content:
+              prompt +
+              (attempt
+                ? `\\nLần trước bị từ chối: ${validationError}. Hãy viết lại toàn bộ câu và tự rà soát theo bộ quy tắc chất lượng.`
+                : ""),
+          },
         ],
         questionSchema,
         { numPredict: 1000, temperature: attempt ? 0.1 : 0.2 },
@@ -719,16 +946,33 @@ app.post("/api/ai/question", async (req, res) => {
       model = result.model || model;
       try {
         const candidate = safeSingleQuestion(parseJson(result.text));
-        const expectedFull = String(candidate.promptJp).replace(/[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/, candidate.options[candidate.correctIndex]?.grammar || "");
+        const expectedFull = String(candidate.promptJp).replace(
+          /[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/,
+          candidate.options[candidate.correctIndex]?.grammar || "",
+        );
         const fingerprint = sentenceFingerprint(candidate.promptJp);
         const errors = [
-          ...validateFuriganaMarkup(candidate.promptJp, candidate.promptRuby, "Câu hỏi"),
-          ...validateFuriganaMarkup(candidate.fullJp, candidate.rubyHtml, "Câu hoàn chỉnh"),
+          ...validateFuriganaMarkup(
+            candidate.promptJp,
+            candidate.promptRuby,
+            "Câu hỏi",
+          ),
+          ...validateFuriganaMarkup(
+            candidate.fullJp,
+            candidate.rubyHtml,
+            "Câu hoàn chỉnh",
+          ),
           ...candidate.options.flatMap((option, index) =>
-            validateFuriganaMarkup(option.grammar, option.rubyHtml, `Phương án ${index + 1}`),
+            validateFuriganaMarkup(
+              option.grammar,
+              option.rubyHtml,
+              `Phương án ${index + 1}`,
+            ),
           ),
           ...validateJapaneseSentenceQuality(candidate.fullJp),
-          ...(seenQuestions.has(fingerprint) ? ["Câu hỏi trùng với nội dung đã luyện gần đây."] : []),
+          ...(seenQuestions.has(fingerprint)
+            ? ["Câu hỏi trùng với nội dung đã luyện gần đây."]
+            : []),
           ...validateBunpou1Candidate({
             sentence: candidate.promptJp,
             options: candidate.options.map((option) => ({
@@ -739,8 +983,10 @@ app.post("/api/ai/question", async (req, res) => {
             grammar: card.grammar,
             formation: card.formation,
           }),
-          ...(normalizeJapaneseForCompare(expectedFull) === normalizeJapaneseForCompare(candidate.fullJp)
-            ? [] : ["fullJp không khớp câu sau khi điền phương án đúng."]),
+          ...(normalizeJapaneseForCompare(expectedFull) ===
+          normalizeJapaneseForCompare(candidate.fullJp)
+            ? []
+            : ["fullJp không khớp câu sau khi điền phương án đúng."]),
         ];
         if (errors.length) throw new Error(errors.join(" "));
         question = candidate;
@@ -750,18 +996,19 @@ app.post("/api/ai/question", async (req, res) => {
         validationError = error.message;
       }
     }
-    if (!question) throw new Error(`Không tạo được câu đạt kiểm định sau 3 lần: ${validationError}`);
+    if (!question)
+      throw new Error(
+        `Không tạo được câu đạt kiểm định sau 3 lần: ${validationError}`,
+      );
     question.type = "bunpou1";
     if (typeof card.id === "string") question.grammarId = card.id;
     return res.json({ question, model, provider: "ollama" });
   } catch (error) {
     console.error("Local AI question failed:", error.message);
-    return res
-      .status(error.status || 502)
-      .json({
-        error: error.message || "Không thể tạo câu hỏi.",
-        model: OLLAMA_MODEL,
-      });
+    return res.status(error.status || 502).json({
+      error: error.message || "Không thể tạo câu hỏi.",
+      model: OLLAMA_MODEL,
+    });
   }
 });
 
@@ -788,15 +1035,15 @@ app.post("/api/ai/batch", async (req, res) => {
     !["basic", "intermediate", "advanced"].includes(difficulty) ||
     !Array.isArray(recentQuestions) ||
     recentQuestions.length > 100 ||
-    recentQuestions.some((value) => typeof value !== "string" || value.length > 2000) ||
+    recentQuestions.some(
+      (value) => typeof value !== "string" || value.length > 2000,
+    ) ||
     !items.every(validateGrammarCard)
   ) {
-    return res
-      .status(400)
-      .json({
-        error:
-          "Cấu hình không hợp lệ. Chọn 1–20 câu, chuyên đề hợp lệ và một trong 4 dạng bài JLPT N2.",
-      });
+    return res.status(400).json({
+      error:
+        "Cấu hình không hợp lệ. Chọn 1–20 câu, chuyên đề hợp lệ và một trong 4 dạng bài JLPT N2.",
+    });
   }
 
   const types =
@@ -865,7 +1112,12 @@ app.post("/api/ai/batch", async (req, res) => {
               correctIndex: { type: "integer", minimum: 0, maximum: 3 },
               explanation: stringField,
             },
-            required: ["options", "grammarPoints", "correctIndex", "explanation"],
+            required: [
+              "options",
+              "grammarPoints",
+              "correctIndex",
+              "explanation",
+            ],
           },
         },
       },
@@ -873,7 +1125,9 @@ app.post("/api/ai/batch", async (req, res) => {
     },
   };
   const allQuestions = [];
-  const seenQuestionFingerprints = new Set(recentQuestions.map(sentenceFingerprint).filter(Boolean));
+  const seenQuestionFingerprints = new Set(
+    recentQuestions.map(sentenceFingerprint).filter(Boolean),
+  );
   const vietnameseRegex =
     /[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
 
@@ -888,7 +1142,9 @@ app.post("/api/ai/batch", async (req, res) => {
           : type === "bunpou2"
             ? `Tạo dạng 文の文法2 ★ đúng chuẩn JLPT N2: viết một câu tiếng Nhật hoàn chỉnh (fullJp) sử dụng đúng sắc thái cấu trúc trọng tâm "${card.grammar}" (${card.meaning} | ${card.formation}), sau đó tách câu đó thành 6 phần liên tiếp từ trái sang phải gồm: prefix + orderedChunks[0] + orderedChunks[1] + orderedChunks[2] + orderedChunks[3] + suffix (hệ thống sẽ tự xáo trộn 4 mảnh sau, bạn KHÔNG tự xáo trộn). Không đặt ký hiệu ★ hay dấu gạch dưới vào các chuỗi; không lặp lại trợ từ giữa prefix và orderedChunks[0] hoặc giữa orderedChunks[3] và suffix. starSlot là chỉ số 0-3 đánh dấu vị trí trong 4 mảnh theo thứ tự đúng, tại mảnh mà cấu trúc trọng tâm được hoàn tất (nếu cấu trúc trải qua nhiều mảnh thì dùng mảnh chứa phần kết thúc cấu trúc). Hệ thống sẽ tự tính lại và sửa starSlot nếu bạn trả sai. vi là bản dịch TIẾNG VIỆT có dấu tự nhiên, explanation là giải thích bằng TIẾNG VIỆT có dấu.`
             : "Tạo dạng 文章の文法: viết đoạn văn tiếng Nhật tự nhiên 4-6 câu, có đúng 3 vị trí trống. BẮT BUỘC ghi chính xác marker ASCII [1], [2], [3] trong passage. Mỗi vị trí có đúng 4 lựa chọn khác nhau; grammarPoints có 4 tên cấu trúc khác nhau khớp theo cùng chỉ số với options; correctIndex là chỉ số 0-3. Cấu trúc trọng tâm của thẻ phải xuất hiện đúng một lần trong toàn bộ 12 lựa chọn và phải là đáp án đúng của vị trí tương ứng. Hãy điền đồng thời cả ba đáp án rồi đọc lại toàn đoạn, kiểm tra mạch ý, trợ từ, sắc thái và tính duy nhất của từng đáp án. Trả title, passage, viFull và blanks gồm options, grammarPoints, correctIndex, explanation.";
-      const prompt = `Bạn là hội đồng biên soạn JLPT N2. Tạo CHÍNH XÁC 1 câu theo dạng ${type} cho chuyên đề "${topicLabel}". Độ khó: ${difficulty}. Cấu trúc trọng tâm: ${ctx}. ${typeInstructions}\nQUY TẮC CHẤT LƯỢNG BẮT BUỘC: nội dung phải đúng ngữ pháp N2; các lựa chọn trong cùng câu phải khác nhau rõ ràng, không trùng chữ, không chỉ đổi dấu câu/kanji; distractor phải là cấu trúc có thật nhưng sai ngữ cảnh; không lặp câu hoặc bộ lựa chọn. Chỉ xuất đúng JSON theo schema.\n` + grammarQualityInstructions(card);
+      const prompt =
+        `Bạn là hội đồng biên soạn JLPT N2. Tạo CHÍNH XÁC 1 câu theo dạng ${type} cho chuyên đề "${topicLabel}". Độ khó: ${difficulty}. Cấu trúc trọng tâm: ${ctx}. ${typeInstructions}\nQUY TẮC CHẤT LƯỢNG BẮT BUỘC: nội dung phải đúng ngữ pháp N2; các lựa chọn trong cùng câu phải khác nhau rõ ràng, không trùng chữ, không chỉ đổi dấu câu/kanji; distractor phải là cấu trúc có thật nhưng sai ngữ cảnh; không lặp câu hoặc bộ lựa chọn. Chỉ xuất đúng JSON theo schema.\n` +
+        grammarQualityInstructions(card);
       const schema = {
         type: "array",
         minItems: 1,
@@ -903,7 +1159,9 @@ app.post("/api/ai/batch", async (req, res) => {
         const retryHint = attempt
           ? type === "bunpou2"
             ? ` Lần trước không đạt kiểm định: ${lastValidationError}. Hãy viết một câu tiếng Nhật hoàn chỉnh dùng mẫu "${card.grammar}", tách đúng thứ tự trái sang phải thành prefix + 4 mảnh orderedChunks + suffix. starSlot phải là chỉ số 0-3 của mảnh nơi cấu trúc trọng tâm hoàn tất; nếu cấu trúc đi qua nhiều mảnh, chọn mảnh chứa phần kết thúc cấu trúc. Máy chủ vẫn sẽ tự sửa chỉ số này nếu cần. Viết vi/explanation bằng tiếng Việt có dấu.`
-            : ` Lần trước không đạt kiểm định: ${lastValidationError}. Hãy tạo lại từ đầu và sửa đúng lỗi được nêu, không lặp lại cùng bộ phương án. ` + grammarQualityInstructions(card) + ` Với bunpou1, khóa đúng MỘT phương án theo cấu trúc trọng tâm "${card.grammar}"; ba phương án còn lại phải có ba grammarPoint độc lập, khác nhau từng đôi một và không phải alias/biến thể/chia thể của mẫu trọng tâm. grammarPoint phải ghi tên đầy đủ của cấu trúc thực sự được dùng, không sao chép nhãn mẫu trọng tâm sang phương án nhiễu. Trước khi trả JSON, tự liệt kê 4 grammarPoint và xác nhận chỉ nhãn của answer trùng chính xác với cấu trúc trọng tâm. Mọi bản dịch/giải thích phải bằng tiếng Việt có dấu.`
+            : ` Lần trước không đạt kiểm định: ${lastValidationError}. Hãy tạo lại từ đầu và sửa đúng lỗi được nêu, không lặp lại cùng bộ phương án. ` +
+              grammarQualityInstructions(card) +
+              ` Với bunpou1, khóa đúng MỘT phương án theo cấu trúc trọng tâm "${card.grammar}"; ba phương án còn lại phải có ba grammarPoint độc lập, khác nhau từng đôi một và không phải alias/biến thể/chia thể của mẫu trọng tâm. grammarPoint phải ghi tên đầy đủ của cấu trúc thực sự được dùng, không sao chép nhãn mẫu trọng tâm sang phương án nhiễu. Trước khi trả JSON, tự liệt kê 4 grammarPoint và xác nhận chỉ nhãn của answer trùng chính xác với cấu trúc trọng tâm. Mọi bản dịch/giải thích phải bằng tiếng Việt có dấu.`
           : "";
 
         const result = await ollamaChat(
@@ -941,22 +1199,38 @@ app.post("/api/ai/batch", async (req, res) => {
           const blankRegex = /[（(][^）)]*[）)]|＿+|_+|\[[\s ]*\]/g;
           const blankMatches = String(q.sentence || "").match(blankRegex) || [];
           const hasSentence = Boolean(q.sentence?.trim());
-          const unique = new Set(opts.map((o) => normalizeJapaneseForCompare(o?.text)));
+          const unique = new Set(
+            opts.map((o) => normalizeJapaneseForCompare(o?.text)),
+          );
           const furiganaErrors = [
             ...validateFuriganaMarkup(q.sentence, q.sentenceRuby, "Câu hỏi"),
             ...opts.flatMap((option, index) =>
-              validateFuriganaMarkup(option?.text, option?.ruby, `Phương án ${index + 1}`),
+              validateFuriganaMarkup(
+                option?.text,
+                option?.ruby,
+                `Phương án ${index + 1}`,
+              ),
             ),
           ];
-          if (furiganaErrors.length) lastValidationError = furiganaErrors.join(" ");
+          if (furiganaErrors.length)
+            lastValidationError = furiganaErrors.join(" ");
           const basicStructureOk =
             hasSentence &&
             blankMatches.length === 1 &&
             opts.length === 4 &&
             unique.size === 4 &&
             !unique.has("") &&
-            opts.every((o) => o && typeof o.text === "string" && typeof o.vi === "string" && o.vi.trim() && typeof o.grammarPoint === "string" && o.grammarPoint.trim()) &&
-            typeof q.sentenceVi === "string" && vietnameseRegex.test(q.sentenceVi) &&
+            opts.every(
+              (o) =>
+                o &&
+                typeof o.text === "string" &&
+                typeof o.vi === "string" &&
+                o.vi.trim() &&
+                typeof o.grammarPoint === "string" &&
+                o.grammarPoint.trim(),
+            ) &&
+            typeof q.sentenceVi === "string" &&
+            vietnameseRegex.test(q.sentenceVi) &&
             vietnameseRegex.test(q.explanation) &&
             furiganaErrors.length === 0;
 
@@ -971,16 +1245,22 @@ app.post("/api/ai/batch", async (req, res) => {
             if (!strictErrors.length) {
               const fingerprint = sentenceFingerprint(q.sentence);
               if (seenQuestionFingerprints.has(fingerprint)) {
-                lastValidationError = "Câu hỏi trùng với câu đã tạo gần đây; hãy đổi ngữ cảnh, chủ thể, từ vựng và cách diễn đạt.";
+                lastValidationError =
+                  "Câu hỏi trùng với câu đã tạo gần đây; hãy đổi ngữ cảnh, chủ thể, từ vựng và cách diễn đạt.";
               } else {
                 q.grammar = card.grammar;
                 seenQuestionFingerprints.add(fingerprint);
                 break;
               }
             }
-            if (strictErrors.length) lastValidationError = strictErrors.join(" ");
+            if (strictErrors.length)
+              lastValidationError = strictErrors.join(" ");
           }
-          if (!furiganaErrors.length && (!lastValidationError || lastValidationError === "AI trả về JSON không đúng schema.")) {
+          if (
+            !furiganaErrors.length &&
+            (!lastValidationError ||
+              lastValidationError === "AI trả về JSON không đúng schema.")
+          ) {
             lastValidationError = !hasSentence
               ? "Thiếu câu tiếng Nhật."
               : blankMatches.length !== 1
@@ -1003,7 +1283,8 @@ app.post("/api/ai/batch", async (req, res) => {
             if (built.question) {
               const fingerprint = sentenceFingerprint(built.question.fullJp);
               if (seenQuestionFingerprints.has(fingerprint)) {
-                lastValidationError = "Câu 文の文法2 bị trùng với câu đã tạo gần đây; hãy đổi hoàn toàn tình huống và câu gốc.";
+                lastValidationError =
+                  "Câu 文の文法2 bị trùng với câu đã tạo gần đây; hãy đổi hoàn toàn tình huống và câu gốc.";
               } else {
                 builtBunpou2 = built.question;
                 seenQuestionFingerprints.add(fingerprint);
@@ -1039,7 +1320,13 @@ app.post("/api/ai/batch", async (req, res) => {
                 Array.isArray(b.grammarPoints) &&
                 b.grammarPoints.length === 4 &&
                 b.grammarPoints.every((point) => String(point || "").trim()) &&
-                new Set(b.grammarPoints.map((point) => String(point).normalize("NFKC").replace(/[\s〜～]/g, ""))).size === 4 &&
+                new Set(
+                  b.grammarPoints.map((point) =>
+                    String(point)
+                      .normalize("NFKC")
+                      .replace(/[\s〜～]/g, ""),
+                  ),
+                ).size === 4 &&
                 Number.isInteger(b.correctIndex) &&
                 b.correctIndex >= 0 &&
                 b.correctIndex < 4 &&
@@ -1047,24 +1334,45 @@ app.post("/api/ai/batch", async (req, res) => {
               );
             });
           const safeBlanks = Array.isArray(q.blanks) ? q.blanks : [];
-          const completedPassage = normalizedPassage.replace(/\[([123])\]/g, (_match, number) => {
-            const blank = safeBlanks[Number(number) - 1];
-            return blank && Number.isInteger(blank.correctIndex) ? String(blank.options?.[blank.correctIndex] || "") : "";
-          });
-          const targetOccurrences = safeBlanks.flatMap((blank, blankIndex) =>
-            (Array.isArray(blank.options) ? blank.options : []).map((option, optionIndex) =>
-              matchesOptionGrammarPattern({
-                text: option,
-                grammarPoint: blank.grammarPoints?.[optionIndex] || "",
-              }, card.grammar, card.formation) ? { blankIndex, optionIndex } : null,
-            ).filter(Boolean),
+          const completedPassage = normalizedPassage.replace(
+            /\[([123])\]/g,
+            (_match, number) => {
+              const blank = safeBlanks[Number(number) - 1];
+              return blank && Number.isInteger(blank.correctIndex)
+                ? String(blank.options?.[blank.correctIndex] || "")
+                : "";
+            },
           );
-          const targetOptionOk = targetOccurrences.length === 1 &&
-            safeBlanks[targetOccurrences[0].blankIndex]?.correctIndex === targetOccurrences[0].optionIndex;
+          const targetOccurrences = safeBlanks.flatMap((blank, blankIndex) =>
+            (Array.isArray(blank.options) ? blank.options : [])
+              .map((option, optionIndex) =>
+                matchesOptionGrammarPattern(
+                  {
+                    text: option,
+                    grammarPoint: blank.grammarPoints?.[optionIndex] || "",
+                  },
+                  card.grammar,
+                  card.formation,
+                )
+                  ? { blankIndex, optionIndex }
+                  : null,
+              )
+              .filter(Boolean),
+          );
+          const targetOptionOk =
+            targetOccurrences.length === 1 &&
+            safeBlanks[targetOccurrences[0].blankIndex]?.correctIndex ===
+              targetOccurrences[0].optionIndex;
           const passageQualityErrors = [
             ...validateJapaneseSentenceQuality(completedPassage),
-            ...safeBlanks.flatMap((blank, index) => validateDistinctOptions(blank.options, `chỗ trống ${index + 1}`)),
-            ...(!targetOptionOk ? [`Cấu trúc trọng tâm ${card.grammar} phải xuất hiện đúng một lần và là đáp án đúng của một vị trí trong đoạn.`] : []),
+            ...safeBlanks.flatMap((blank, index) =>
+              validateDistinctOptions(blank.options, `chỗ trống ${index + 1}`),
+            ),
+            ...(!targetOptionOk
+              ? [
+                  `Cấu trúc trọng tâm ${card.grammar} phải xuất hiện đúng một lần và là đáp án đúng của một vị trí trong đoạn.`,
+                ]
+              : []),
           ];
           if (
             markerOk &&
@@ -1076,7 +1384,8 @@ app.post("/api/ai/batch", async (req, res) => {
           ) {
             const fingerprint = sentenceFingerprint(normalizedPassage);
             if (seenQuestionFingerprints.has(fingerprint)) {
-              lastValidationError = "Đoạn văn bị trùng với nội dung đã tạo gần đây; hãy đổi chủ đề và lập luận.";
+              lastValidationError =
+                "Đoạn văn bị trùng với nội dung đã tạo gần đây; hãy đổi chủ đề và lập luận.";
             } else {
               q.passage = normalizedPassage;
               seenQuestionFingerprints.add(fingerprint);
@@ -1086,10 +1395,10 @@ app.post("/api/ai/batch", async (req, res) => {
           lastValidationError = passageQualityErrors.length
             ? passageQualityErrors.join(" ")
             : !markerOk
-            ? "Đoạn văn phải có đủ marker [1], [2], [3] đúng một lần."
-            : !blanksOk
-              ? "Mỗi vị trí phải có 4 lựa chọn duy nhất, đáp án 0-3 và giải thích."
-              : "Thiếu tiêu đề hoặc bản dịch tiếng Việt của đoạn văn.";
+              ? "Đoạn văn phải có đủ marker [1], [2], [3] đúng một lần."
+              : !blanksOk
+                ? "Mỗi vị trí phải có 4 lựa chọn duy nhất, đáp án 0-3 và giải thích."
+                : "Thiếu tiêu đề hoặc bản dịch tiếng Việt của đoạn văn.";
         }
         parsed = null;
       }
@@ -1157,12 +1466,10 @@ app.post("/api/ai/batch", async (req, res) => {
     });
   } catch (error) {
     console.error("Local AI batch failed:", error.message);
-    return res
-      .status(error.status || 502)
-      .json({
-        error: error.message || "Không thể tạo bộ câu hỏi.",
-        model: OLLAMA_MODEL,
-      });
+    return res.status(error.status || 502).json({
+      error: error.message || "Không thể tạo bộ câu hỏi.",
+      model: OLLAMA_MODEL,
+    });
   }
 });
 
@@ -1174,7 +1481,9 @@ app.post("/api/ai/mock-exam", async (req, res) => {
     items.length > 139 ||
     !Array.isArray(recentQuestions) ||
     recentQuestions.length > 100 ||
-    recentQuestions.some((value) => typeof value !== "string" || value.length > 2000) ||
+    recentQuestions.some(
+      (value) => typeof value !== "string" || value.length > 2000,
+    ) ||
     !items.every(validateGrammarCard)
   ) {
     return res
@@ -1187,7 +1496,10 @@ app.post("/api/ai/mock-exam", async (req, res) => {
       items[Math.floor((index * items.length) / Math.min(32, items.length))],
   );
   const grammarPool = grammarSample
-    .map((g) => `${g.grammar} — ${g.meaning} — ${g.formation} — sắc thái: ${g.nuance || "đọc theo meaning/formation"} — lưu ý: ${g.commonMistake || "tự kiểm tra"}`)
+    .map(
+      (g) =>
+        `${g.grammar} — ${g.meaning} — ${g.formation} — sắc thái: ${g.nuance || "đọc theo meaning/formation"} — lưu ý: ${g.commonMistake || "tự kiểm tra"}`,
+    )
     .join("\n");
   const prompt =
     `Bạn là nhóm biên soạn đề luyện thi JLPT N2. Hãy tạo MỘT đề thi thử rút gọn mới hoàn toàn gồm đúng 18 câu, theo phong cách và năng lực đánh giá của JLPT N2. Đây là blueprint mô phỏng rút gọn, KHÔNG phải đề chính thức và không được chép câu chữ từ đề mẫu có bản quyền.\n` +
@@ -1198,7 +1510,8 @@ app.post("/api/ai/mock-exam", async (req, res) => {
     `LISTENING (5 câu): lần lượt 課題理解, ポイント理解, 概要理解, 即時応答, 統合理解. Viết listeningScript tiếng Nhật tự nhiên dạng hội thoại/lời nói. prompt là câu hỏi/ngữ cảnh trước khi nghe; options là phản hồi hoặc kết luận. Script phải đủ dữ kiện để xác định duy nhất đáp án.\n` +
     `Với mọi câu: itemType ghi đúng tên dạng tiếng Nhật; prompt là tiếng Nhật; passage chỉ dùng cho reading (các phần khác để chuỗi rỗng); listeningScript chỉ dùng cho listening (các phần khác để chuỗi rỗng); giải thích ngắn bằng tiếng Việt, nêu vì sao đáp án đúng. Không lặp prompt, passage, script hoặc đáp án. Các lựa chọn phải khác nhau thực chất, tự nhiên, có nhiễu hợp lý nhưng chỉ một lựa chọn đúng. Trước khi trả JSON, tự giải lại từng câu, nếu có hơn một đáp án có thể chấp nhận thì phải sửa câu hỏi hoặc phương án. Tránh N3 quá dễ; hướng đến N2 trung-cao.\n` +
     `Kho ngữ pháp tham chiếu (dùng linh hoạt, không bắt buộc mọi câu):\n${grammarPool}\n` +
-    `Với câu không thuộc phần grammar, bỏ qua các trường grammar/grammarType/fullJp/optionGrammarPoints. Chỉ trả JSON array đúng 18 object theo schema. Không thêm markdown hay văn bản ngoài JSON.\n` + `KIỂM ĐỊNH CHẤT LƯỢNG CHO TOÀN BỘ ĐỀ: câu tiếng Nhật phải tự nhiên, đúng kết hợp từ/trợ từ/chia thể; mẫu ngữ pháp phải khớp nghĩa và formation của từng cấu trúc trong kho; không ghép động từ + な + danh từ; không lặp gốc từ/lặp ý; kiểm tra ngữ cảnh, sắc thái và tính duy nhất của đáp án. Với câu grammar, tự ghép/điền đáp án rồi đọc lại toàn câu. Với reading/listening, kiểm tra mạch logic và đảm bảo đáp án chỉ suy ra từ văn bản/lời thoại. Nếu có điểm bất thường, viết lại câu trước khi trả JSON.`;
+    `Với câu không thuộc phần grammar, bỏ qua các trường grammar/grammarType/fullJp/optionGrammarPoints. Chỉ trả JSON array đúng 18 object theo schema. Không thêm markdown hay văn bản ngoài JSON.\n` +
+    `KIỂM ĐỊNH CHẤT LƯỢNG CHO TOÀN BỘ ĐỀ: câu tiếng Nhật phải tự nhiên, đúng kết hợp từ/trợ từ/chia thể; mẫu ngữ pháp phải khớp nghĩa và formation của từng cấu trúc trong kho; không ghép động từ + な + danh từ; không lặp gốc từ/lặp ý; kiểm tra ngữ cảnh, sắc thái và tính duy nhất của đáp án. Với câu grammar, tự ghép/điền đáp án rồi đọc lại toàn câu. Với reading/listening, kiểm tra mạch logic và đảm bảo đáp án chỉ suy ra từ văn bản/lời thoại. Nếu có điểm bất thường, viết lại câu trước khi trả JSON.`;
   const schema = {
     type: "array",
     minItems: 18,
@@ -1220,23 +1533,36 @@ app.post("/api/ai/mock-exam", async (req, res) => {
             },
             {
               role: "user",
-              content: prompt +
-                (recentQuestions.length ? `\nKhông lặp lại các câu/đoạn đã dùng gần đây:\n${recentQuestions.slice(0, 40).join("\n")}` : "") +
-                (attempt ? `\nLẦN TRƯỚC BỊ TỪ CHỐI: ${lastValidationError}. Hãy tạo lại toàn bộ đề, sửa đúng lỗi nêu trên và tự kiểm tra lại từng đáp án.` : ""),
+              content:
+                prompt +
+                (recentQuestions.length
+                  ? `\nKhông lặp lại các câu/đoạn đã dùng gần đây:\n${recentQuestions.slice(0, 40).join("\n")}`
+                  : "") +
+                (attempt
+                  ? `\nLẦN TRƯỚC BỊ TỪ CHỐI: ${lastValidationError}. Hãy tạo lại toàn bộ đề, sửa đúng lỗi nêu trên và tự kiểm tra lại từng đáp án.`
+                  : ""),
             },
           ],
           schema,
           { numPredict: 8192, temperature: attempt ? 0.1 : 0.2 },
         );
-        questions = validateMockExamQuestions(parseJson(result.text), items, recentQuestions);
+        questions = validateMockExamQuestions(
+          parseJson(result.text),
+          items,
+          recentQuestions,
+        );
         break;
       } catch (error) {
-        lastValidationError = error.message || "Không vượt qua bộ kiểm định đề thi.";
+        lastValidationError =
+          error.message || "Không vượt qua bộ kiểm định đề thi.";
         questions = null;
         if (error.status === 503 || error.status === 504) throw error;
       }
     }
-    if (!questions) throw new Error(`Đề thi không đạt kiểm định sau 3 lần tự sửa: ${lastValidationError}`);
+    if (!questions)
+      throw new Error(
+        `Đề thi không đạt kiểm định sau 3 lần tự sửa: ${lastValidationError}`,
+      );
     return res.json({
       questions,
       model: result?.model || OLLAMA_MODEL,
@@ -1249,12 +1575,10 @@ app.post("/api/ai/mock-exam", async (req, res) => {
     });
   } catch (error) {
     console.error("Local AI mock exam failed:", error.message);
-    return res
-      .status(error.status || 502)
-      .json({
-        error: error.message || "Không thể tạo đề thi thử N2.",
-        model: OLLAMA_MODEL,
-      });
+    return res.status(error.status || 502).json({
+      error: error.message || "Không thể tạo đề thi thử N2.",
+      model: OLLAMA_MODEL,
+    });
   }
 });
 
@@ -1269,27 +1593,31 @@ app.post("/api/ai/mock-test", async (req, res) => {
     count > 30 ||
     !Array.isArray(recentQuestions) ||
     recentQuestions.length > 100 ||
-    recentQuestions.some((value) => typeof value !== "string" || value.length > 2000) ||
+    recentQuestions.some(
+      (value) => typeof value !== "string" || value.length > 2000,
+    ) ||
     !items.every(validateGrammarCard)
   ) {
-    return res
-      .status(400)
-      .json({
-        error:
-          "Dữ liệu đề thi không hợp lệ (10–30 câu, tối đa 139 cấu trúc nguồn).",
-      });
+    return res.status(400).json({
+      error:
+        "Dữ liệu đề thi không hợp lệ (10–30 câu, tối đa 139 cấu trúc nguồn).",
+    });
   }
   const sourceItems = Array.from(
     { length: count },
     (_, index) => items[Math.floor((index * items.length) / count)],
   );
   const context = sourceItems
-    .map((g, i) => `${i + 1}. ${g.grammar} — ${g.meaning} — ${g.formation} — sắc thái: ${g.nuance || "đọc theo meaning/formation"} — lưu ý: ${g.commonMistake || "tự kiểm tra"}`)
+    .map(
+      (g, i) =>
+        `${i + 1}. ${g.grammar} — ${g.meaning} — ${g.formation} — sắc thái: ${g.nuance || "đọc theo meaning/formation"} — lưu ý: ${g.commonMistake || "tự kiểm tra"}`,
+    )
     .join("\n");
   const prompt =
     `Soạn đề luyện tập mô phỏng JLPT N2 phần ngữ pháp gồm đúng ${count} câu trắc nghiệm. Nguồn đầu vào là các cấu trúc được chọn trải đều từ kho 139 cấu trúc ngữ pháp N2 của ứng dụng:\n${context}\n` +
     `Phân bố cấu trúc đa dạng, tránh lặp câu; câu Nhật tự nhiên, chỉ một đáp án đúng, 4 đáp án nhiễu hợp lý. Tạo câu gốc, không tuyên bố là đề JLPT chính thức và không chép nguyên văn đề có bản quyền. ` +
-    `Với mỗi câu, trả promptJp có đúng một chỗ trống, promptRuby dạng 漢字(かな), fullJp đã điền đáp án, grammar là đúng cấu trúc của sourceItems cùng chỉ số, bản dịch Việt, 4 lựa chọn gồm grammar (cụm điền), grammarPoint (tên cấu trúc thực tế) và vi, correctIndex 0-3, giải thích ngắn. Bốn grammarPoint phải khác nhau; đúng một grammarPoint trùng cấu trúc nguồn và phải đúng chỉ số correctIndex. Ba distractor phải dùng ba cấu trúc khác nhau, không chia lại cùng mẫu. Chỉ JSON array.\n` + `BỘ KIỂM ĐỊNH DÙNG CHO MỌI MẪU TRONG 139 CẤU TRÚC: đối chiếu grammar với meaning/formation; kiểm tra câu đã điền hoàn chỉnh về trợ từ, chia thể, bổ nghĩa danh từ, liên kết mệnh đề, sắc thái và ngữ cảnh; không thêm な sau động từ để nối danh từ; không lặp cùng gốc từ/lặp ý; bảo đảm chỉ một lựa chọn đúng và bản dịch phản ánh đúng sắc thái. Tự đọc lại fullJp như người Nhật bản ngữ trước khi xuất.`;
+    `Với mỗi câu, trả promptJp có đúng một chỗ trống, promptRuby dạng 漢字(かな), fullJp đã điền đáp án, grammar là đúng cấu trúc của sourceItems cùng chỉ số, bản dịch Việt, 4 lựa chọn gồm grammar (cụm điền), grammarPoint (tên cấu trúc thực tế) và vi, correctIndex 0-3, giải thích ngắn. Bốn grammarPoint phải khác nhau; đúng một grammarPoint trùng cấu trúc nguồn và phải đúng chỉ số correctIndex. Ba distractor phải dùng ba cấu trúc khác nhau, không chia lại cùng mẫu. Chỉ JSON array.\n` +
+    `BỘ KIỂM ĐỊNH DÙNG CHO MỌI MẪU TRONG 139 CẤU TRÚC: đối chiếu grammar với meaning/formation; kiểm tra câu đã điền hoàn chỉnh về trợ từ, chia thể, bổ nghĩa danh từ, liên kết mệnh đề, sắc thái và ngữ cảnh; không thêm な sau động từ để nối danh từ; không lặp cùng gốc từ/lặp ý; bảo đảm chỉ một lựa chọn đúng và bản dịch phản ánh đúng sắc thái. Tự đọc lại fullJp như người Nhật bản ngữ trước khi xuất.`;
   const schema = {
     type: "array",
     minItems: count,
@@ -1297,8 +1625,13 @@ app.post("/api/ai/mock-test", async (req, res) => {
     items: mockItemSchema,
   };
   try {
-    const hasVietnamese = (value) => /[ăâđêôơưĂÂĐÔƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểệìíỉịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(String(value || ""));
-    const seen = new Set(recentQuestions.map(sentenceFingerprint).filter(Boolean));
+    const hasVietnamese = (value) =>
+      /[ăâđêôơưĂÂĐÔƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểệìíỉịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(
+        String(value || ""),
+      );
+    const seen = new Set(
+      recentQuestions.map(sentenceFingerprint).filter(Boolean),
+    );
     let result = null;
     let questions = null;
     let lastValidationError = "Chưa có kết quả từ Ollama.";
@@ -1308,52 +1641,93 @@ app.post("/api/ai/mock-test", async (req, res) => {
           [
             {
               role: "system",
-              content: "Bạn là hội đồng biên soạn JLPT N2. Phải tạo câu mới, chính xác, câu Nhật tự nhiên và chỉ một đáp án; khi bị báo lỗi thì sửa từ đầu.",
+              content:
+                "Bạn là hội đồng biên soạn JLPT N2. Phải tạo câu mới, chính xác, câu Nhật tự nhiên và chỉ một đáp án; khi bị báo lỗi thì sửa từ đầu.",
             },
             {
               role: "user",
-              content: prompt +
-                (recentQuestions.length ? `\nKhông lặp những câu gần đây:\n${recentQuestions.slice(0, 40).join("\n")}` : "") +
-                (attempt ? `\nLẦN TRƯỚC KHÔNG ĐẠT: ${lastValidationError}. Hãy viết lại toàn bộ các câu bị lỗi và kiểm tra từng lựa chọn.` : ""),
+              content:
+                prompt +
+                (recentQuestions.length
+                  ? `\nKhông lặp những câu gần đây:\n${recentQuestions.slice(0, 40).join("\n")}`
+                  : "") +
+                (attempt
+                  ? `\nLẦN TRƯỚC KHÔNG ĐẠT: ${lastValidationError}. Hãy viết lại toàn bộ các câu bị lỗi và kiểm tra từng lựa chọn.`
+                  : ""),
             },
           ],
           schema,
-          { numPredict: Math.min(8192, Math.max(1800, count * 250)), temperature: attempt ? 0.1 : 0.2 },
+          {
+            numPredict: Math.min(8192, Math.max(1800, count * 250)),
+            temperature: attempt ? 0.1 : 0.2,
+          },
         );
         const generated = parseJson(result.text);
         if (!Array.isArray(generated) || generated.length !== count) {
-          throw new Error(`AI chỉ tạo ${Array.isArray(generated) ? generated.length : 0}/${count} câu.`);
+          throw new Error(
+            `AI chỉ tạo ${Array.isArray(generated) ? generated.length : 0}/${count} câu.`,
+          );
         }
         const attemptSeen = new Set(seen);
         questions = generated.map((q, index) => {
           const card = sourceItems[index];
           if (
-            !q || typeof q.promptJp !== "string" || !q.promptJp.trim() ||
-            typeof q.fullJp !== "string" || !q.fullJp.trim() ||
-            normalizeJapaneseForCompare(q.grammar) !== normalizeJapaneseForCompare(card.grammar) ||
-            !Array.isArray(q.options) || q.options.length !== 4 ||
-            !Number.isInteger(q.correctIndex) || q.correctIndex < 0 || q.correctIndex > 3 ||
-            q.options.some((option) => !option || typeof option.grammar !== "string" || !option.grammar.trim() || typeof option.grammarPoint !== "string" || !option.grammarPoint.trim() || !hasVietnamese(option.vi)) ||
-            !hasVietnamese(q.vi) || !hasVietnamese(q.explanation)
+            !q ||
+            typeof q.promptJp !== "string" ||
+            !q.promptJp.trim() ||
+            typeof q.fullJp !== "string" ||
+            !q.fullJp.trim() ||
+            normalizeJapaneseForCompare(q.grammar) !==
+              normalizeJapaneseForCompare(card.grammar) ||
+            !Array.isArray(q.options) ||
+            q.options.length !== 4 ||
+            !Number.isInteger(q.correctIndex) ||
+            q.correctIndex < 0 ||
+            q.correctIndex > 3 ||
+            q.options.some(
+              (option) =>
+                !option ||
+                typeof option.grammar !== "string" ||
+                !option.grammar.trim() ||
+                typeof option.grammarPoint !== "string" ||
+                !option.grammarPoint.trim() ||
+                !hasVietnamese(option.vi),
+            ) ||
+            !hasVietnamese(q.vi) ||
+            !hasVietnamese(q.explanation)
           ) {
-            throw new Error(`Câu ${index + 1} thiếu dữ liệu, sai cấu trúc nguồn hoặc bản dịch tiếng Việt.`);
+            throw new Error(
+              `Câu ${index + 1} thiếu dữ liệu, sai cấu trúc nguồn hoặc bản dịch tiếng Việt.`,
+            );
           }
-          const expectedFull = String(q.promptJp).replace(/[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/, q.options[q.correctIndex]?.grammar || "");
+          const expectedFull = String(q.promptJp).replace(
+            /[（(][^）)]*[）)]|＿+|_+|\[[\s]*\]/,
+            q.options[q.correctIndex]?.grammar || "",
+          );
           const errors = [
             ...validateJapaneseSentenceQuality(q.fullJp),
             ...validateBunpou1Candidate({
               sentence: q.promptJp,
-              options: q.options.map((option) => ({ text: option.grammar, grammarPoint: option.grammarPoint })),
+              options: q.options.map((option) => ({
+                text: option.grammar,
+                grammarPoint: option.grammarPoint,
+              })),
               answer: q.correctIndex,
               grammar: card.grammar,
               formation: card.formation,
             }),
-            ...(normalizeJapaneseForCompare(expectedFull) === normalizeJapaneseForCompare(q.fullJp)
-              ? [] : ["fullJp không khớp câu sau khi điền phương án đúng."]),
+            ...(normalizeJapaneseForCompare(expectedFull) ===
+            normalizeJapaneseForCompare(q.fullJp)
+              ? []
+              : ["fullJp không khớp câu sau khi điền phương án đúng."]),
           ];
-          if (errors.length) throw new Error(`Câu ${index + 1}: ${errors.join(" ")}`);
+          if (errors.length)
+            throw new Error(`Câu ${index + 1}: ${errors.join(" ")}`);
           const fingerprint = sentenceFingerprint(q.promptJp);
-          if (attemptSeen.has(fingerprint)) throw new Error(`Câu ${index + 1} bị lặp với câu khác hoặc lịch sử gần đây.`);
+          if (attemptSeen.has(fingerprint))
+            throw new Error(
+              `Câu ${index + 1} bị lặp với câu khác hoặc lịch sử gần đây.`,
+            );
           attemptSeen.add(fingerprint);
           return {
             type: "bunpou1",
@@ -1378,17 +1752,24 @@ app.post("/api/ai/mock-test", async (req, res) => {
         if (error.status === 503 || error.status === 504) throw error;
       }
     }
-    if (!questions) throw new Error(`Đề luyện tập không đạt kiểm định sau 3 lần tự sửa: ${lastValidationError}`);
+    if (!questions)
+      throw new Error(
+        `Đề luyện tập không đạt kiểm định sau 3 lần tự sửa: ${lastValidationError}`,
+      );
     return res.json({
       questions,
       model: result?.model || OLLAMA_MODEL,
       provider: "ollama",
-      source: "139 cấu trúc ngữ pháp N2 trong ứng dụng; mẫu nguồn được chọn trải đều; câu hỏi do Local AI tạo mới",
+      source:
+        "139 cấu trúc ngữ pháp N2 trong ứng dụng; mẫu nguồn được chọn trải đều; câu hỏi do Local AI tạo mới",
       sourceCount: sourceItems.length,
     });
   } catch (error) {
     console.error("Local AI mock-test failed:", error.message);
-    return res.status(error.status || 502).json({ error: error.message || "Không thể tạo đề thi AI.", model: OLLAMA_MODEL });
+    return res.status(error.status || 502).json({
+      error: error.message || "Không thể tạo đề thi AI.",
+      model: OLLAMA_MODEL,
+    });
   }
 });
 
