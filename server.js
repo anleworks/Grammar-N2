@@ -126,7 +126,7 @@ async function ollamaChat(
 
         const generationConfig = {
           temperature,
-          maxOutputTokens: Math.min(numPredict, 8192),
+          maxOutputTokens: 8192,
           responseMimeType: "application/json",
         };
         const geminiSchema = toGeminiSchema(schema);
